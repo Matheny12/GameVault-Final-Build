@@ -1,0 +1,111 @@
+{% extends "base.html" %}{% block title %}Account &amp; Rigs{% endblock %}{% block content %}
+<h1>Account &amp; Rigs</h1><p class="sub">Manage your account settings and the PCs you play on.</p>
+<div class="grid">
+<div class="card">
+  <div class="toolbar">
+    <h2 style="margin:0">Your Account</h2>
+    <div class="actions">
+      <button class="btn sm" data-open="userDlg" data-fill='{{ {"_title":"Edit profile","first_name":g.user.first_name,"last_name":g.user.last_name,"email":g.user.email}|tojson }}'>Edit profile</button>
+      <button class="btn sm" data-open="pwDlg">Change password</button>
+      <form class="inline" method="post" action="{{ url_for('user_delete') }}" data-confirm="Delete your account and ALL of your library entries, rigs, and sessions?">
+        <button class="btn sm danger">Delete account</button>
+      </form>
+    </div>
+  </div>
+  <div class="spec-grid">
+    <div class="spec-item"><div class="k">Name</div><div class="v">{{ g.user.first_name }} {{ g.user.last_name }}</div></div>
+    <div class="spec-item"><div class="k">Email</div><div class="v">{{ g.user.email }}</div></div>
+    <div class="spec-item"><div class="k">Registered</div><div class="v">{{ g.user.registered_date.strftime('%b %d, %Y') }}</div></div>
+    <div class="spec-item"><div class="k">Last Login</div><div class="v">{{ g.user.last_login.strftime('%b %d, %Y %H:%M') if g.user.last_login else 'Just now' }}</div></div>
+    <div class="spec-item"><div class="k">Games / Rigs</div><div class="v">{{ stats.entries }} games · {{ stats.rigs }} rigs</div></div>
+  </div>
+</div>
+
+<div class="card tablewrap">
+  <div class="toolbar"><h2 style="margin:0">{{ g.user.first_name }}'s rigs</h2><button class="btn primary" data-open="rigDlg">＋ New rig</button></div>
+  <table><thead><tr><th>Name</th><th>CPU</th><th>GPU</th><th class="num">RAM</th><th>Resolutions</th><th class="num">Sessions</th><th></th></tr></thead><tbody>
+  {% for r in rigs %}<tr><td class="title-cell">{{ r.rig_name }}</td><td>{{ r.cpu_model }}</td><td>{{ r.gpu_model }}</td><td class="num">{{ r.ram_gb }} GB</td>
+    <td>{% for x in (r.res or '').split(',') if x %}<span class="tag" style="margin:0 4px 0 0">{{ x }}</span>{% endfor %}</td><td class="num">{{ r.sessions }}</td>
+    <td><div class="actions">
+      <button class="btn sm" data-open="rigDlg" data-fill='{{ {"_title":"Edit rig","id":r.rig_id,"rig_name":r.rig_name,"cpu_model":r.cpu_model,"gpu_model":r.gpu_model,"ram_gb":r.ram_gb,"resolutions":r.res or ""}|tojson }}'>Edit</button>
+      <form class="inline" method="post" action="{{ url_for('rig_delete', rig_id=r.rig_id) }}" data-confirm="Delete rig {{ r.rig_name }}?"><button class="btn sm danger" {{ 'disabled title="Has logged sessions"'|safe if r.sessions }}>Delete</button></form></div></td></tr>
+  {% else %}<tr><td colspan="7" class="empty">No rigs yet. Connect the Windows monitor or add one manually.</td></tr>{% endfor %}</tbody></table>
+</div>
+
+<div class="card tablewrap">
+  <div class="toolbar"><h2 style="margin:0">In-Game Player Names &amp; Identities</h2><button class="btn sm primary" data-open="idDlg">＋ Add player name</button></div>
+  <p class="hint" style="margin-top:0">Used automatically to label sessions and look up/track stats under your in-game handles (Xbox Live, Minecraft, Roblox, Steam, itch.io, etc.).</p>
+  <table><thead><tr><th>Platform / Game</th><th>Player Name</th><th>External ID</th><th>Source</th><th></th></tr></thead><tbody>
+  {% for idn in identities %}<tr>
+    <td>{{ idn.platform_name }}</td>
+    <td class="title-cell"><a href="{{ url_for('stats_hub', player=idn.player_name) }}" style="color:var(--text)">{{ idn.player_name }}</a></td>
+    <td><code>{{ idn.external_id or '–' }}</code></td>
+    <td><span class="badge {{ 's-Playing' if idn.source=='manual' else 's-Backlog' }}">{{ idn.source }}</span></td>
+    <td><form class="inline" method="post" action="{{ url_for('account_identity_delete', identity_id=idn.identity_id) }}"><button class="btn sm danger">Delete</button></form></td>
+  </tr>{% else %}<tr><td colspan="5" class="empty">No player names detected yet. Connect Windows monitor or add one manually.</td></tr>{% endfor %}</tbody></table>
+</div>
+
+<div class="card">
+  <h2 style="margin:0 0 12px">Database &amp; Cloud Hosting</h2>
+  <p class="hint" style="margin-top:0">Your PostgreSQL database, accounts, and live monitor state run 24/7 in the cloud — independent of any local PC being turned on:</p>
+  <div class="spec-grid">
+    <div class="spec-item"><div class="k">Database Engine / Location</div><div class="v"><code>{{ storage_info.pg_data_dir }}</code></div></div>
+    <div class="spec-item"><div class="k">Database &amp; Current Size</div><div class="v">{{ storage_info.db_name }} · {{ storage_info.db_size_pretty }}</div></div>
+    <div class="spec-item"><div class="k">Web Hosting Platform</div><div class="v"><code>{{ storage_info.wsl_vhdx_path or 'ext4.vhdx (WSL2 Debian)' }}</code></div></div>
+    <div class="spec-item"><div class="k">Live Monitor State Store</div><div class="v"><code>{{ storage_info.state_json_path }}</code></div></div>
+    <div class="spec-item" style="grid-column:1 / -1"><div class="k">Public HTTPS URL</div><div class="v">{% if storage_info.public_url %}<a href="{{ storage_info.public_url }}" target="_blank" rel="noopener">{{ storage_info.public_url }}</a>{% else %}Local development mode{% endif %}</div></div>
+  </div>
+</div>
+
+<div class="card tablewrap">
+  <h2 style="margin:0 0 12px">Login History (Saved in Database)</h2>
+  <table><thead><tr><th>#</th><th>Signed In</th><th>Signed Out</th><th>PC / Rig</th><th>Status</th></tr></thead><tbody>
+  {% for l in logins %}<tr>
+    <td>{{ l.login_id }}</td>
+    <td>{{ l.logged_in_at.strftime('%b %d, %Y %H:%M:%S') }}</td>
+    <td>{{ l.logged_out_at.strftime('%b %d, %Y %H:%M:%S') if l.logged_out_at else '–' }}</td>
+    <td>{{ l.rig_name or '–' }}</td>
+    <td><span class="badge {{ 's-Playing' if l.is_active else 's-Backlog' }}">{{ 'Active' if l.is_active else 'Ended' }}</span></td>
+  </tr>{% else %}<tr><td colspan="5" class="empty">No logins recorded yet.</td></tr>{% endfor %}</tbody></table>
+</div>
+</div>
+
+<dialog id="userDlg"><form method="post" action="{{ url_for('user_save') }}">
+  <h2 data-title="Edit profile">Edit profile</h2>
+  <div class="formgrid"><div class="field"><label>First name</label><input name="first_name" required maxlength="50"></div>
+  <div class="field"><label>Last name</label><input name="last_name" required maxlength="50"></div></div>
+  <div class="field"><label>Email</label><input type="email" name="email" required maxlength="255"></div>
+  <div class="foot"><button type="button" class="btn ghost" data-close>Cancel</button><button class="btn primary">Save</button></div>
+</form></dialog>
+
+<dialog id="pwDlg"><form method="post" action="{{ url_for('user_password') }}">
+  <h2>Change password</h2>
+  <div class="field"><label>Current password</label><input type="password" name="current_password" required></div>
+  <div class="formgrid">
+    <div class="field"><label>New password</label><input type="password" name="new_password" required minlength="6"></div>
+    <div class="field"><label>Confirm password</label><input type="password" name="confirm_password" required minlength="6"></div>
+  </div>
+  <div class="foot"><button type="button" class="btn ghost" data-close>Cancel</button><button class="btn primary">Update password</button></div>
+</form></dialog>
+
+<dialog id="rigDlg"><form method="post" action="{{ url_for('rig_save') }}">
+  <h2 data-title="New rig">New rig</h2><input type="hidden" name="id">
+  <div class="field"><label>Rig name</label><input name="rig_name" required maxlength="60" placeholder="e.g. Main Tower"></div>
+  <div class="formgrid"><div class="field"><label>CPU</label><input name="cpu_model" required maxlength="100"></div>
+  <div class="field"><label>GPU</label><input name="gpu_model" required maxlength="100"></div>
+  <div class="field"><label>RAM (GB)</label><input type="number" name="ram_gb" min="1" max="2048" required></div></div>
+  <div class="field"><label>Supported resolutions</label><div class="checks">
+    {% for x in RESOLUTIONS %}<label class="chip"><input type="checkbox" name="resolutions" value="{{ x }}"> {{ x }}</label>{% endfor %}</div></div>
+  <div class="foot"><button type="button" class="btn ghost" data-close>Cancel</button><button class="btn primary">Save</button></div>
+</form></dialog>
+
+<dialog id="idDlg"><form method="post" action="{{ url_for('account_identity_save') }}">
+  <h2>Add player name / handle</h2>
+  <div class="formgrid">
+    <div class="field"><label>Platform or Game *</label><input name="platform_name" required maxlength="50" placeholder="e.g. Steam, Xbox Live, Roblox, Valorant"></div>
+    <div class="field"><label>Player name *</label><input name="player_name" required maxlength="100" placeholder="e.g. Deathstar306 or Matheny12"></div>
+    <div class="field"><label>Player ID / UUID (optional)</label><input name="external_id" maxlength="100" placeholder="Optional UUID / XUID / SteamID"></div>
+  </div>
+  <div class="foot"><button type="button" class="btn ghost" data-close>Cancel</button><button class="btn primary">Save</button></div>
+</form></dialog>
+{% endblock %}

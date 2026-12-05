@@ -1,0 +1,5 @@
+{% extends "base.html" %}{% block content %}
+<div class="card"><h1>Can't reach the database</h1>
+<p class="sub">Make sure PostgreSQL is running and that the database was created with the setup script (see README).</p>
+<pre class="computed">{{ err }}</pre></div>
+{% endblock %}

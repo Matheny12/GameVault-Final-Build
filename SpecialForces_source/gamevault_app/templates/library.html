@@ -1,0 +1,82 @@
+{% extends "base.html" %}{% block title %}Library{% endblock %}{% block content %}
+<div class="pagehead">
+  <div><h1>My Library</h1><p class="sub">Filter your backlog, update progress, or add a new copy.</p></div>
+  <div style="display:flex;gap:10px;flex-wrap:wrap">
+    <form class="inline" method="post" action="{{ url_for('monitor_scan_launchers') }}">
+      <button class="btn">Scan All Launchers</button>
+    </form>
+    <button class="btn primary" data-open="addDlg">＋ Add game</button>
+  </div>
+</div>
+<form class="card" method="get" style="margin-bottom:18px">
+  <div class="row">
+    <div class="field" style="flex:2"><label>Title</label><input name="title" value="{{ f.title }}" placeholder="Search titles…"></div>
+    <div class="field"><label>Genre</label><select name="genre"><option value="">Any genre</option>
+      {% for x in genres %}<option {{ 'selected' if f.genre==x.name }}>{{ x.name }}</option>{% endfor %}</select></div>
+    <div class="field"><label>Platform</label><select name="platform"><option value="">Any platform</option>
+      {% for p in platforms %}<option {{ 'selected' if f.platform==p.name }}>{{ p.name }}</option>{% endfor %}</select></div>
+    <div class="field"><label>Max hours</label><input type="number" min="1" step="0.5" name="max_hours" value="{{ f.max_hours }}" placeholder="e.g. 20"></div>
+    <div class="field"><label>Status</label><select name="status"><option value="">Any status</option>
+      <option {{ 'selected' if f.status=='Unfinished' }}>Unfinished</option>
+      {% for s in STATUSES %}<option {{ 'selected' if f.status==s }}>{{ s }}</option>{% endfor %}</select></div>
+    <button class="btn primary">Search</button>
+    <a class="btn ghost" href="{{ url_for('library') }}">Clear</a>
+  </div>
+</form>
+<div class="card tablewrap">
+  <table>
+    <thead><tr><th>Title</th><th>Platform</th><th>Store</th><th>Genre</th><th class="num">Est. h</th><th class="num">Played</th><th>Progress</th><th>Status</th><th>Rating</th><th></th></tr></thead>
+    <tbody>
+    {% for r in rows %}
+      <tr>
+        <td class="title-cell"><a href="{{ url_for('entry_detail', entry_id=r.entry_id) }}" style="color:var(--text)">{{ r.title }}</a>{% if r.game_type=='DLC' %}<span class="tag">DLC</span>{% endif %}</td>
+        <td>{{ r.platform }}</td><td>{{ r.storefront }}{% if r.ownership_fmt=='Physical' %} <span class="tag">Disc</span>{% endif %}</td>
+        <td>{{ r.genre or '–' }}</td>
+        <td class="num">{{ '%g'|format(r.est_hours|float) }}</td>
+        <td class="num">{{ '%.1f'|format(r.hours_played) }}</td>
+        <td><div class="progress" title="{{ '%.0f'|format(r.completion_pct) }}%"><span style="width:{{ r.completion_pct }}%"></span></div></td>
+        <td><span class="badge s-{{ r.status }}">{{ r.status }}</span></td>
+        <td>{{ r.rating ~ '/10' if r.rating else '–' }}</td>
+        <td><div class="actions">
+          <button class="btn sm" data-open="editDlg" data-fill='{{ {"_title": "Edit · " ~ r.title, "status": r.status, "rating": r.rating, "eid": r.entry_id}|tojson }}'>Edit</button>
+          <form class="inline" method="post" action="{{ url_for('library_delete', entry_id=r.entry_id) }}" data-confirm="Remove {{ r.title }} from your library? All of its play sessions will be lost.">
+            <button class="btn sm danger">Remove</button></form>
+        </div></td>
+      </tr>
+    {% else %}
+      <tr><td colspan="10" class="empty">No games match these filters.</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  <p class="hint">{{ rows|length }} result{{ '' if rows|length==1 else 's' }}. "Played" and progress are calculated from logged play sessions.</p>
+</div>
+
+<dialog id="addDlg"><form method="post" action="{{ url_for('library_add') }}">
+  <h2>Add a game to your library</h2>
+  <div class="field"><label>Game</label><select name="game_id" required>
+    {% for x in games %}<option value="{{ x.game_id }}">{{ x.title }}{{ ' (DLC)' if x.game_type=='DLC' }}</option>{% endfor %}</select>
+    <div class="hint">Not listed? Add it in the <a href="{{ url_for('game_form') }}">Catalog</a> first.</div></div>
+  <div class="formgrid">
+    <div class="field"><label>Platform</label><select name="platform_id" required>
+      {% for p in platforms %}<option value="{{ p.platform_id }}">{{ p.name }}</option>{% endfor %}</select></div>
+    <div class="field"><label>Format</label><select name="ownership_fmt">{% for x in FORMATS %}<option>{{ x }}</option>{% endfor %}</select></div>
+  </div>
+  <div class="field"><label>Storefront</label><input name="storefront" required maxlength="50" placeholder="Steam, PlayStation Store, Retail…" list="stores">
+    <datalist id="stores"><option>Steam</option><option>Epic Games</option><option>GOG</option><option>PlayStation Store</option><option>Microsoft Store</option><option>Nintendo eShop</option><option>Retail</option></datalist></div>
+  <div class="foot"><button type="button" class="btn ghost" data-close>Cancel</button><button class="btn primary">Add to library</button></div>
+</form></dialog>
+
+<dialog id="editDlg"><form method="post" id="editForm">
+  <h2 data-title="Edit entry">Edit entry</h2><input type="hidden" name="eid">
+  <div class="formgrid">
+    <div class="field"><label>Status</label><select name="status">{% for s in STATUSES %}<option>{{ s }}</option>{% endfor %}</select></div>
+    <div class="field"><label>Rating (1–10)</label><input type="number" name="rating" min="1" max="10" placeholder="Not rated"></div>
+  </div>
+  <div class="foot"><button type="button" class="btn ghost" data-close>Cancel</button><button class="btn primary">Save</button></div>
+</form></dialog>
+{% endblock %}
+{% block scripts %}<script>
+document.getElementById('editForm').addEventListener('submit', e => {
+  e.target.action = '/library/' + e.target.eid.value + '/edit';
+});
+</script>{% endblock %}

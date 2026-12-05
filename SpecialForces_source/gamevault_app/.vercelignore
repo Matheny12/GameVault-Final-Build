@@ -1,0 +1,13 @@
+.venv/
+__pycache__/
+*.pyc
+*.pyo
+.vercel/
+monitor_state.json
+monitor_state.json.tmp
+*.log
+*.bat
+install.sh
+public_tunnel.py
+sql/
+*:Zone.Identifier

@@ -1,0 +1,128 @@
+{% extends "base.html" %}{% block title %}Desktop &amp; Chromebook Companion{% endblock %}{% block content %}
+<div class="pagehead">
+  <div>
+    <h1>GameVault Universal Companion</h1>
+    <p class="sub">Install as an app window on Chromebook, macOS, Linux, or Windows — streams live play across all your devices even without running local hardware tools.</p>
+  </div>
+  <div style="display:flex;gap:8px;flex-wrap:wrap">
+    <a class="btn primary" href="{{ url_for('monitor') }}">All OS Downloads &amp; Setup</a>
+    <button type="button" class="btn" id="pwaInstallBtn" hidden>＋ Install App Window</button>
+  </div>
+</div>
+
+<div id="compLiveCard" class="card live-banner" style="margin-bottom:18px">
+  <div class="pagehead" style="align-items:center">
+    <div>
+      <span id="compBadge" class="badge s-Completed">● Cloud Sync Active (24/7)</span>
+      <h2 id="compTitle" style="margin:8px 0 4px">{{ (state.pc_specs or {}).get('rig_name') or 'Ready Across Devices' }}</h2>
+      <p id="compSub" class="sub" style="margin:0">Live cross-device game tracking automatically updates every 2.5 seconds.</p>
+    </div>
+    <form class="inline" method="post" action="{{ url_for('monitor_select_rig') }}" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+      <select name="rig_name" aria-label="Tracked PC">
+        <option value="auto" {{ 'selected' if not selected_rig }}>Auto (Playing / Most Recent PC)</option>
+        {% for kr in known_rigs %}
+        <option value="{{ kr.rig_name }}" {{ 'selected' if selected_rig == kr.rig_name }}>{{ kr.rig_name }}</option>
+        {% endfor %}
+      </select>
+      <button class="btn sm primary">Switch Device</button>
+    </form>
+  </div>
+  <div id="compDevicesList" style="margin-top:12px;display:flex;flex-direction:column;gap:8px"></div>
+</div>
+
+<div class="grid g2">
+  <div class="card tablewrap">
+    <h2 style="margin:0 0 12px">Your Connected Computers &amp; Rigs ({{ known_rigs|length }})</h2>
+    <table>
+      <thead><tr><th>Device</th><th>CPU / GPU</th><th class="num">RAM</th><th class="num">Sessions</th><th>Status</th></tr></thead>
+      <tbody id="compRigsBody">
+      {% for kr in known_rigs %}
+        <tr>
+          <td class="title-cell">{{ kr.rig_name }}</td>
+          <td>{{ kr.cpu_model }}<br><small style="color:var(--muted)">{{ kr.gpu_model }}</small></td>
+          <td class="num">{{ kr.ram_gb }} GB</td>
+          <td class="num">{{ kr.sessions }}</td>
+          <td><span class="badge {{ 's-Playing' if kr.playing else ('s-Completed' if kr.online else 's-Backlog') }}">{{ 'Playing ' ~ kr.active_title if kr.playing else ('Online' if kr.online else 'Standby') }}</span></td>
+        </tr>
+      {% else %}
+        <tr><td colspan="5" class="empty">No PCs connected yet. Install the agent for your OS on <a href="{{ url_for('monitor') }}">Live Monitor</a>.</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  <div class="card tablewrap">
+    <h2 style="margin:0 0 12px">Recent Sessions Across Devices</h2>
+    <table>
+      <thead><tr><th>Game</th><th>PC / Rig</th><th class="num">Avg FPS</th><th class="num">Length</th></tr></thead>
+      <tbody>
+      {% for s in recent %}
+        <tr>
+          <td class="title-cell">{{ s.title }}<br><small style="color:var(--muted)">{{ s.start_time.strftime('%b %d, %Y %H:%M') }}</small></td>
+          <td>{{ s.rig_name }}</td>
+          <td class="num">{{ '%.1f'|format(s.avg_fps) }}</td>
+          <td class="num">{{ s.minutes }}m</td>
+        </tr>
+      {% else %}
+        <tr><td colspan="4" class="empty">No sessions logged yet.</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}<script>
+function bindPwaBtn(){
+  const p = window.__gvDeferredInstallPrompt;
+  const b = document.getElementById('pwaInstallBtn');
+  if (p && b) {
+    b.hidden = false;
+    b.onclick = async () => {
+      p.prompt();
+      try { await p.userChoice; } catch(_) {}
+      window.__gvDeferredInstallPrompt = null;
+      b.hidden = true;
+    };
+  }
+}
+window.addEventListener('gv-pwa-ready', bindPwaBtn);
+bindPwaBtn();
+
+window.addEventListener('gv-agent-status', ev => {
+  const d = ev.detail;
+  const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const devs = Array.isArray(d.active_devices) ? d.active_devices : [];
+  const badge = document.getElementById('compBadge');
+  const title = document.getElementById('compTitle');
+  const sub = document.getElementById('compSub');
+  const list = document.getElementById('compDevicesList');
+
+  if (devs.length) {
+    const a = devs[0];
+    badge.className = 'badge s-Playing';
+    badge.textContent = '● Live Gameplay Across Devices';
+    title.textContent = `${a.game_title} on ${a.rig_name}`;
+    sub.textContent = `${Math.round(a.live_fps ?? 0)} FPS · CPU ${Math.round(a.live_cpu ?? 0)}% · GPU ${Math.round(a.live_gpu ?? 0)}% · ${(a.peak_vram ?? 0).toLocaleString()} MB`;
+    list.innerHTML = devs.map(x => `<div style="padding:8px 12px;border-radius:8px;background:var(--bg2);border:1px solid var(--line);display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap"><span><strong>🎮 ${esc(x.rig_name)}</strong> · ${esc(x.game_title)}</span><small style="color:var(--muted)">${Math.round(x.live_fps ?? 0)} FPS · CPU ${Math.round(x.live_cpu ?? 0)}% · GPU ${Math.round(x.live_gpu ?? 0)}%</small></div>`).join('');
+  } else {
+    badge.className = d.agent_online ? 'badge s-Completed' : 'badge s-Backlog';
+    badge.textContent = d.agent_online ? '● Connected & Recording Ready' : '● Cloud Sync Active (24/7)';
+    title.textContent = d.pc_specs?.rig_name || 'Ready Across Devices';
+    sub.textContent = 'Launch a game on any connected Windows, Mac, Linux, or Chromebook device to watch live telemetry here.';
+    list.innerHTML = '';
+  }
+
+  const tbody = document.getElementById('compRigsBody');
+  if (tbody && Array.isArray(d.known_rigs) && d.known_rigs.length) {
+    tbody.innerHTML = d.known_rigs.map(kr => `
+      <tr>
+        <td class="title-cell">${esc(kr.rig_name)}</td>
+        <td>${esc(kr.cpu_model)}<br><small style="color:var(--muted)">${esc(kr.gpu_model)}</small></td>
+        <td class="num">${Number(kr.ram_gb || 0)} GB</td>
+        <td class="num">${Number(kr.sessions || 0)}</td>
+        <td><span class="badge ${kr.playing ? 's-Playing' : (kr.online ? 's-Completed' : 's-Backlog')}">${kr.playing ? ('Playing ' + esc(kr.active_title)) : (kr.online ? 'Online' : 'Standby')}</span></td>
+      </tr>`).join('');
+  }
+});
+</script>{% endblock %}

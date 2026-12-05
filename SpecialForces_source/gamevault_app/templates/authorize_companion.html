@@ -1,0 +1,11 @@
+{% extends "base.html" %}{% block title %}Connect Desktop App{% endblock %}{% block content %}
+<div class="card" style="max-width:520px;margin:32px auto;text-align:center;padding:28px">
+  <h1 style="margin:0 0 8px">Authorize GameVault Desktop Companion</h1>
+  <p class="sub" style="margin:0 0 18px">
+    Connect the desktop application as <strong>{{ g.user.first_name }} {{ g.user.last_name }}</strong>
+    (<code>{{ g.user.email }}</code>).
+  </p>
+  <a class="btn primary" id="authBtn" href="{{ cb_url }}">Allow &amp; Connect Desktop App</a>
+  <p class="hint" style="margin:14px 0 0">If the desktop app stays waiting, make sure it is still open on this device.</p>
+</div>
+{% endblock %}

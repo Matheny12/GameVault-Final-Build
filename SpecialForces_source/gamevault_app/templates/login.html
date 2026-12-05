@@ -1,0 +1,22 @@
+{% extends "base.html" %}{% block title %}Log in{% endblock %}{% block content %}
+<div style="max-width:480px;margin:32px auto">
+  <div class="tabs">
+    <a href="{{ url_for('login') }}" class="active">Log in</a>
+    <a href="{{ url_for('register') }}">Register</a>
+  </div>
+  <h1>Sign in to GameVault</h1>
+  <p class="sub">Access your saved library, PC rig specs, and live game telemetry.</p>
+  <form method="post" class="card">
+    <input type="hidden" name="next" value="{{ request.args.get('next', '') }}">
+    <div class="field"><label>Email</label><input type="email" name="email" required autofocus value="{{ email }}"></div>
+    <div class="field"><label>Password</label><input type="password" name="password" required></div>
+    {% if not g.users %}
+      <p class="hint" style="margin-top:0">New to GameVault? Switch to <a href="{{ url_for('register') }}">Register</a> to create your account.</p>
+    {% endif %}
+    <div style="display:flex;gap:10px;align-items:center;justify-content:space-between;margin-top:8px">
+      <button class="btn primary">Log in</button>
+      <a href="{{ url_for('register') }}">Create an account →</a>
+    </div>
+  </form>
+</div>
+{% endblock %}

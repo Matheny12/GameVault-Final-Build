@@ -1,0 +1,26 @@
+{% extends "base.html" %}{% block title %}Register{% endblock %}{% block content %}
+<div style="max-width:520px;margin:28px auto">
+  <div class="tabs">
+    <a href="{{ url_for('login') }}">Log in</a>
+    <a href="{{ url_for('register') }}" class="active">Register</a>
+  </div>
+  <h1>Create your GameVault account</h1>
+  <p class="sub">Your account, library, computer specs, and play sessions are saved in PostgreSQL.</p>
+  <form method="post" class="card">
+    <div class="formgrid">
+      <div class="field"><label>First name</label><input name="first_name" required maxlength="50" autofocus value="{{ first_name }}"></div>
+      <div class="field"><label>Last name</label><input name="last_name" required maxlength="50" value="{{ last_name }}"></div>
+    </div>
+    <div class="field"><label>Email</label><input type="email" name="email" required maxlength="255" value="{{ email }}"></div>
+    <div class="formgrid">
+      <div class="field"><label>Password</label><input type="password" name="password" required minlength="6"></div>
+      <div class="field"><label>Confirm password</label><input type="password" name="confirm_password" required minlength="6"></div>
+    </div>
+    <p class="hint" style="margin-top:0">Password must be at least 6 characters.</p>
+    <div style="display:flex;gap:10px;align-items:center;justify-content:space-between;margin-top:8px">
+      <button class="btn primary">Create account</button>
+      <a href="{{ url_for('login') }}">Already have an account? Log in →</a>
+    </div>
+  </form>
+</div>
+{% endblock %}

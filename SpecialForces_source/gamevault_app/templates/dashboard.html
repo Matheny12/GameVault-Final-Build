@@ -1,0 +1,111 @@
+{% extends "base.html" %}{% block title %}Dashboard{% endblock %}{% block content %}
+{% if totals %}
+<h1>Welcome back, {{ g.user.first_name }} 👋</h1>
+<p class="sub">Here's how your library is going.</p>
+<div id="dashLive" class="card live-banner" hidden>
+  <div class="pagehead" style="align-items:center">
+    <div>
+      <div class="badge s-Playing" style="margin-bottom:6px">● Live session in progress</div>
+      <h2 id="dashLiveTitle" style="margin:0">–</h2>
+      <p id="dashLiveMeta" class="sub" style="margin:2px 0 0">–</p>
+    </div>
+    <div style="display:flex;gap:18px;flex-wrap:wrap;align-items:center">
+      <div><div class="hint" style="margin:0">Player</div><b id="dashPlayer" style="font-size:16px">–</b></div>
+      <div><div class="hint" style="margin:0">FPS</div><b id="dashFps" style="font-size:20px;color:var(--accent2)">–</b></div>
+      <div><div class="hint" style="margin:0">CPU</div><b id="dashCpu" style="font-size:20px">–</b></div>
+      <div><div class="hint" style="margin:0">GPU</div><b id="dashGpu" style="font-size:20px">–</b></div>
+      <div><div class="hint" style="margin:0">Peak VRAM</div><b id="dashVram" style="font-size:20px">–</b></div>
+      <a class="btn sm" href="{{ url_for('stats_hub') }}">Player Stats</a>
+      <a class="btn sm" href="{{ url_for('monitor') }}">Details</a>
+    </div>
+  </div>
+</div>
+<div class="kpis">
+  <div class="card kpi"><div class="v">{{ totals.total_entries }}</div><div class="l">Games owned</div></div>
+  <div class="card kpi"><div class="v">{{ totals.completed|int }}</div><div class="l">Completed</div></div>
+  <div class="card kpi accent"><div class="v">{{ '%.0f'|format(totals.completion_rate) }}%</div><div class="l">Completion rate</div></div>
+  <div class="card kpi"><div class="v">{{ '%.0f'|format(totals.total_hours) }} h</div><div class="l">Hours played</div></div>
+  <div class="card kpi"><div class="v">{{ '%.1f'|format(totals.avg_rating) if totals.avg_rating else '–' }}</div><div class="l">Avg rating / 10</div></div>
+</div>
+<div class="grid g3">
+  <div class="card">
+    <h2>Hours by primary genre</h2>
+    {% if genres %}
+    <div class="bars">
+      {% for x in genres %}
+      <div class="bar"><span>{{ x.name }}</span>
+        <div class="track"><div class="fill" style="width:{{ (100*x.hours|float/max_hours)|round(1) }}%"></div></div>
+        <span class="num" style="text-align:right">{{ '%.1f'|format(x.hours) }} h</span></div>
+      {% endfor %}
+    </div>
+    {% else %}<p class="empty">No games yet.</p>{% endif %}
+  </div>
+  <div class="card">
+    <h3>Favorite genre</h3>
+    <div style="font-size:34px;font-weight:800;margin-bottom:16px">{{ genres[0].name if genres else '–' }}</div>
+    <h3>Backlog status</h3>
+    {% set t = totals.total_entries or 1 %}
+    <div style="display:flex;height:14px;border-radius:99px;overflow:hidden;margin:8px 0 10px">
+      <span style="width:{{100*totals.playing/t}}%;background:var(--accent2)"></span>
+      <span style="width:{{100*totals.backlog/t}}%;background:#5b6284"></span>
+      <span style="width:{{100*totals.completed/t}}%;background:var(--ok)"></span>
+      <span style="width:{{100*totals.dropped/t}}%;background:var(--bad)"></span>
+    </div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap">
+      <span class="badge s-Playing">{{ totals.playing|int }} playing</span>
+      <span class="badge s-Backlog">{{ totals.backlog|int }} backlog</span>
+      <span class="badge s-Completed">{{ totals.completed|int }} done</span>
+      <span class="badge s-Dropped">{{ totals.dropped|int }} dropped</span>
+    </div>
+    <h3 style="margin-top:18px">Longest played</h3>
+    <div>{{ '%.1f'|format(totals.longest_played) }} h on a single game</div>
+  </div>
+</div>
+<div class="grid g2" style="margin-top:18px">
+  <div class="card"><h2>Most played</h2>
+    <table>{% for t in top %}<tr><td class="title-cell">{{ t.title }}</td>
+      <td style="width:40%"><div class="progress"><span style="width:{{ t.completion_pct }}%"></span></div></td>
+      <td class="num">{{ '%.1f'|format(t.hours_played) }} h</td></tr>
+    {% else %}<tr><td class="empty">No sessions logged yet.</td></tr>{% endfor %}</table></div>
+  <div class="card"><h2>Recent sessions</h2>
+    <table>{% for s in recent %}<tr><td><span class="title-cell">{{ s.title }}</span><br><small style="color:var(--muted)">{{ s.start_time.strftime('%b %d, %Y') }} · {{ s.rig_name }}</small></td>
+      <td class="num">{{ s.minutes }} min</td><td class="num">{{ '%.0f'|format(s.avg_fps) }} fps</td></tr>
+    {% else %}<tr><td class="empty">No sessions logged yet. <a href="{{ url_for('session_new') }}">Log one</a></td></tr>{% endfor %}</table></div>
+</div>
+{% endif %}
+{% endblock %}
+{% block scripts %}<script>
+window.addEventListener('gv-agent-status', ev => {
+  const d = ev.detail, box = document.getElementById('dashLive');
+  if(!box) return;
+  const devs = Array.isArray(d.active_devices) ? d.active_devices : [];
+  if(d.agent_online && d.active_session){
+    const s = d.active_session;
+    const rigName = d.pc_specs?.rig_name || 'Your PC';
+    box.hidden = false;
+    document.getElementById('dashLiveTitle').textContent = s.game?.title || s.process_name || 'Game';
+    const mins = Math.floor((s.elapsed_sec || 0) / 60), secs = Math.floor((s.elapsed_sec || 0) % 60);
+    document.getElementById('dashLiveMeta').textContent = `Playing on ${rigName} · ${s.game?.storefront || 'PC'} · v${s.game_version || 'unknown'} · ${mins}m ${secs}s${s.session_num ? ' · Session #' + s.session_num + ' synced' : ''}`;
+    const dp = document.getElementById('dashPlayer');
+    if (dp) dp.textContent = s.player_name || '–';
+    document.getElementById('dashFps').textContent = (s.live_fps ?? s.avg_fps ?? 0).toFixed(1);
+    document.getElementById('dashCpu').textContent = (s.live_cpu ?? s.avg_cpu ?? 0).toFixed(0) + '%';
+    document.getElementById('dashGpu').textContent = (s.live_gpu ?? s.avg_gpu ?? 0).toFixed(0) + '%';
+    document.getElementById('dashVram').textContent = (s.peak_vram ?? 0).toLocaleString() + ' MB';
+  } else if (devs.length) {
+    const a = devs[0];
+    box.hidden = false;
+    document.getElementById('dashLiveTitle').textContent = a.game_title || 'Game';
+    const mins = Math.floor((a.elapsed_sec || 0) / 60), secs = Math.floor((a.elapsed_sec || 0) % 60);
+    document.getElementById('dashLiveMeta').textContent = `Playing on ${a.rig_name} · ${a.storefront || 'PC'} · ${mins}m ${secs}s${devs.length > 1 ? ` · +${devs.length - 1} other device active` : ''}`;
+    const dp = document.getElementById('dashPlayer');
+    if (dp) dp.textContent = a.player_name || '–';
+    document.getElementById('dashFps').textContent = Number(a.live_fps ?? a.avg_fps ?? 0).toFixed(1);
+    document.getElementById('dashCpu').textContent = Number(a.live_cpu ?? 0).toFixed(0) + '%';
+    document.getElementById('dashGpu').textContent = Number(a.live_gpu ?? 0).toFixed(0) + '%';
+    document.getElementById('dashVram').textContent = Number(a.peak_vram ?? 0).toLocaleString() + ' MB';
+  } else {
+    box.hidden = true;
+  }
+});
+</script>{% endblock %}

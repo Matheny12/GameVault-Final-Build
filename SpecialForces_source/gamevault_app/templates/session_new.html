@@ -1,0 +1,49 @@
+{% extends "base.html" %}{% block title %}Log Session{% endblock %}{% block content %}
+<h1>Log a play session</h1><p class="sub">For PC games. Session number, length and total hours are calculated for you.</p>
+{% if not entries or not rigs %}
+<div class="card empty">
+  {% if not entries %}You don't have any PC games in your library yet. <a href="{{ url_for('library') }}">Add one</a>.<br>{% endif %}
+  {% if not rigs %}You need a rig first. <a href="{{ url_for('accounts') }}">Add a rig</a>.{% endif %}
+</div>
+{% else %}
+<form method="post" class="grid g3">
+  <div class="card">
+    <div class="formgrid">
+      <div class="field"><label>Library entry</label><select name="entry_id" required>
+        {% for e in entries %}<option value="{{ e.entry_id }}" {{ 'selected' if pre_entry==e.entry_id }}>{{ e.title }} · {{ e.storefront }}</option>{% endfor %}</select></div>
+      <div class="field"><label>Rig</label><select name="rig_id" required>
+        {% for r in rigs %}<option value="{{ r.rig_id }}" {{ 'selected' if last.rig_id==r.rig_id }}>{{ r.rig_name }}</option>{% endfor %}</select></div>
+      <div class="field"><label>Start time</label><input type="datetime-local" name="start_time" id="st" required></div>
+      <div class="field"><label>End time</label><input type="datetime-local" name="end_time" id="et" required></div>
+      <div class="field"><label>Average FPS</label><input type="number" name="avg_fps" min="0" max="9999" step="0.01" required placeholder="e.g. 92.5"></div>
+      <div class="field"><label>Peak VRAM (MB)</label><input type="number" name="peak_vram" min="0" required placeholder="e.g. 7800"></div>
+      <div class="field"><label>Average CPU load (%)</label><input type="number" name="avg_cpu" min="0" max="100" step="0.01" required></div>
+      <div class="field"><label>Average GPU load (%)</label><input type="number" name="avg_gpu" min="0" max="100" step="0.01" required></div>
+      <div class="field"><label>Graphics driver version</label><input name="driver_version" maxlength="30" required value="{{ last.driver_version or '' }}"></div>
+      <div class="field"><label>Game version</label><input name="game_version" maxlength="30" required value="{{ last.game_version or '' }}"></div>
+      <div class="field"><label>Graphics preset</label><select name="graphics_preset">
+        {% for p in PRESETS %}<option {{ 'selected' if last.graphics_preset==p }}>{{ p }}</option>{% endfor %}</select></div>
+    </div>
+    <div class="foot" style="display:flex;gap:10px"><button class="btn primary">Save session</button><a class="btn ghost" href="{{ url_for('library') }}">Cancel</a></div>
+  </div>
+  <div class="card computed">
+    <h3>Computed on save</h3>
+    <p>Session length: <b id="dur">–</b></p>
+    <p>Session number: <b>next in sequence</b></p>
+    <p>Hours played and completion update automatically.</p>
+    <p class="hint">Driver, game version and preset are pre-filled from your last session.</p>
+  </div>
+</form>
+{% endif %}
+{% endblock %}
+{% block scripts %}<script>
+const st=document.getElementById('st'), et=document.getElementById('et'), dur=document.getElementById('dur');
+if (st) {
+  const pad=n=>String(n).padStart(2,'0'), fmt=d=>`${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  const now=new Date(); et.value=fmt(now); st.value=fmt(new Date(now-90*60000));
+  const upd=()=>{const m=(new Date(et.value)-new Date(st.value))/60000;
+    dur.textContent = isNaN(m)?'–': m<=0 ? 'end must be after start' : `${Math.floor(m/60)} h ${Math.round(m%60)} min`;
+    dur.style.color = m<=0 ? 'var(--bad)' : ''; };
+  st.oninput=et.oninput=upd; upd();
+}
+</script>{% endblock %}

@@ -1,0 +1,451 @@
+{% extends "base.html" %}{% block title %}Live Monitor{% endblock %}{% block content %}
+<div class="pagehead">
+  <div>
+    <h1>Live Monitor &amp; PC Specs</h1>
+    <p class="sub">Automatically detects games you play on Windows, samples FPS/CPU/GPU/VRAM, and syncs directly to PostgreSQL.</p>
+  </div>
+  <div style="display:flex;gap:10px;flex-wrap:wrap">
+    <form class="inline" method="post" action="{{ url_for('monitor_scan_launchers') }}">
+      <button class="btn primary">Scan All Launchers</button>
+    </form>
+    <form class="inline" method="post" action="{{ url_for('monitor_sync_rig') }}">
+      <button class="btn">Sync PC to Rig Profile</button>
+    </form>
+    {% if installed %}
+    <form class="inline" method="post" action="{{ url_for('monitor_sync_all') }}">
+      <button class="btn">Sync All Detected Games ({{ installed|length }})</button>
+    </form>
+    {% endif %}
+  </div>
+</div>
+
+<div id="liveCard" class="card {{ 'live-banner' if state.active_session and online else '' }}" style="margin-bottom:18px">
+  <div class="pagehead" style="align-items:center">
+    <div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+        <span class="badge s-Completed">● Cloud Service Always Online (24/7)</span>
+        <span id="agentBadge" class="badge {{ 's-Playing' if online and state.active_session else ('s-Completed' if online else 's-Backlog') }}">
+          {{ '● Playing now' if online and state.active_session else ('● PC connected (recording ready)' if online else '● Tracked PC in standby') }}
+        </span>
+      </div>
+      <h2 id="liveTitle" style="margin:8px 0 2px">
+        {% if online and state.active_session %}{{ state.active_session.game.title }}{% elif online %}Waiting for a game launch…{% else %}{{ (state.pc_specs or {}).get('rig_name') or 'Cloud Monitor Ready for Any PC' }}{% endif %}
+      </h2>
+      <p id="liveSub" class="sub" style="margin:0">
+        {% if online and state.active_session %}
+          Process: {{ state.active_session.process_name }} (PID {{ state.active_session.pid }}) · {{ state.active_session.game.storefront }} · v{{ state.active_session.game_version }}
+        {% elif online %}
+          Streaming live from <strong>{{ (state.pc_specs or {}).get('rig_name') or 'this PC' }}</strong> — launch any game to record automatically even when this page is closed.
+        {% else %}
+          GameVault stays online 24/7 in the cloud even when this PC is off. Switch to another connected PC below or install the background agent on any Windows PC.
+        {% endif %}
+      </p>
+    </div>
+    <div style="text-align:right">
+      <div class="hint" style="margin:0">Account &amp; Sync</div>
+      <strong>{{ g.user.first_name ~ ' ' ~ g.user.last_name if g.user else 'None' }}</strong>
+      <div class="hint" id="lastSeenTxt">Last PC sync: {{ state.last_seen or 'never' }}</div>
+    </div>
+  </div>
+  <div id="otherDevicesBox" style="margin-top:14px;padding:12px 14px;border-radius:10px;border:1px solid rgba(92,124,250,.45);background:rgba(92,124,250,.08)" {{ '' if active_devices else 'hidden' }}>
+    <div style="font-size:12px;font-weight:700;color:var(--accent2);margin-bottom:8px;text-transform:uppercase;letter-spacing:.04em">Live Across Your Connected Devices</div>
+    <div id="otherDevicesList" style="display:flex;flex-direction:column;gap:8px">
+      {% for ad in active_devices %}
+      <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px">
+        <div>
+          <strong>🎮 {{ ad.rig_name }}</strong>: playing <strong style="color:#fff">{{ ad.game_title }}</strong>
+          <small style="color:var(--muted)"> · {{ '%.0f'|format(ad.live_fps) }} FPS · CPU {{ '%.0f'|format(ad.live_cpu) }}% · GPU {{ '%.0f'|format(ad.live_gpu) }}% · {{ ad.peak_vram }} MB VRAM</small>
+        </div>
+        {% if selected_rig != ad.rig_name %}
+        <form class="inline" method="post" action="{{ url_for('monitor_select_rig') }}">
+          <input type="hidden" name="rig_name" value="{{ ad.rig_name }}">
+          <button class="btn sm primary">Watch This PC</button>
+        </form>
+        {% endif %}
+      </div>
+      {% endfor %}
+    </div>
+  </div>
+  <div id="liveStats" class="kpis" style="margin:16px 0 0" {{ '' if online and state.active_session else 'hidden' }}>
+    <div class="card kpi accent"><div class="v" id="stFps">–</div><div class="l">Live / Avg FPS</div></div>
+    <div class="card kpi"><div class="v" id="stCpu">–</div><div class="l">Live / Avg CPU</div></div>
+    <div class="card kpi"><div class="v" id="stGpu">–</div><div class="l">Live / Avg GPU</div></div>
+    <div class="card kpi"><div class="v" id="stVram">–</div><div class="l">Peak VRAM</div></div>
+    <div class="card kpi"><div class="v" id="stTime">–</div><div class="l">Elapsed · DB status</div></div>
+  </div>
+  <div id="liveGameStats" style="margin-top:12px" class="stat-grid" {{ '' if online and state.active_session and state.active_session.in_game_stats else 'hidden' }}>
+    {% if online and state.active_session and state.active_session.in_game_stats %}
+      {% for st in state.active_session.in_game_stats[:12] %}
+      <div class="stat-tile"><div class="k">{{ st.stat_label }}</div><div class="v">{{ st.stat_value }}{% if st.stat_unit %} <small style="font-size:12px;color:var(--muted)">{{ st.stat_unit }}</small>{% endif %}</div></div>
+      {% endfor %}
+    {% endif %}
+  </div>
+  <div id="livePeers" class="peer-bar" {{ '' if online and state.active_session and state.active_session.session_peers else 'hidden' }}>
+    {% if online and state.active_session and state.active_session.session_peers %}
+      <strong style="font-size:12px;color:var(--muted)">Played With:</strong>
+      {% for pr in state.active_session.session_peers %}<span class="peer-chip">👥 {{ pr.peer_name }}</span>{% endfor %}
+    {% endif %}
+  </div>
+</div>
+
+<div class="card" style="margin-bottom:18px">
+  <div class="toolbar" style="flex-wrap:wrap;gap:12px;align-items:center">
+    <div>
+      <h2 style="margin:0 0 4px">Switch Tracked PC</h2>
+      <p class="hint" style="margin:0">View any computer connected to your account. All connected PCs keep recording in the background simultaneously.</p>
+    </div>
+    <form class="inline" method="post" action="{{ url_for('monitor_select_rig') }}" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+      <select name="rig_name" aria-label="Tracked PC">
+        <option value="auto" {{ 'selected' if not selected_rig }}>Auto (Playing / Most Recent PC)</option>
+        {% for kr in known_rigs %}
+        <option value="{{ kr.rig_name }}" {{ 'selected' if selected_rig == kr.rig_name }}>
+          {{ kr.rig_name }} ({{ 'Playing: ' ~ kr.active_title if kr.playing else ('Online' if kr.online else 'Offline') }})
+        </option>
+        {% endfor %}
+      </select>
+      <button class="btn sm primary">Switch PC</button>
+    </form>
+  </div>
+  {% if known_rigs %}
+  <div class="checks" id="knownRigsBar" style="margin-top:12px">
+    {% for kr in known_rigs %}
+    <form class="inline" method="post" action="{{ url_for('monitor_select_rig') }}">
+      <input type="hidden" name="rig_name" value="{{ kr.rig_name }}">
+      <button class="chip" style="cursor:pointer;border:1px solid {{ 'var(--accent)' if selected_rig == kr.rig_name else 'var(--line)' }};background:{{ 'var(--card2)' if selected_rig == kr.rig_name else 'transparent' }}">
+        <span>{{ '🟢' if kr.online else '⚫' }}</span>
+        <strong>{{ kr.rig_name }}</strong>
+        <small style="color:var(--muted)">· {{ 'Playing ' ~ kr.active_title if kr.playing else ('Connected' if kr.online else 'Standby') }}</small>
+      </button>
+    </form>
+    {% endfor %}
+  </div>
+  {% endif %}
+</div>
+
+<div class="card" style="margin-bottom:18px" id="connectAnyPc">
+  <div class="toolbar" style="flex-wrap:wrap;gap:12px;align-items:flex-start">
+    <div>
+      <h2 style="margin:0 0 4px">Download GameVault Desktop App</h2>
+      <p class="hint" style="margin:0">One-click native application installers for <strong>Windows, macOS, Linux / SteamOS, and Chromebook</strong> — pre-linked to your account with automatic background tracking, silent cloud auto-updates, and zero terminal commands.</p>
+    </div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+      <a class="btn sm" href="{{ url_for('companion_view') }}">⊞ Web App View</a>
+      <form class="inline" method="post" action="{{ url_for('monitor_rotate_token') }}" data-confirm="Generate a new personal device key? Existing installations can sign in again with one click.">
+        <button class="btn sm ghost">Regenerate Key</button>
+      </form>
+    </div>
+  </div>
+
+  <div class="tabs" style="margin-top:14px" id="osTabs">
+    <button type="button" class="tab {{ 'active' if client_os == 'windows' }}" data-os="windows" onclick="selectCompanionOs('windows')">🪟 Windows 10/11</button>
+    <button type="button" class="tab {{ 'active' if client_os == 'macos' }}" data-os="macos" onclick="selectCompanionOs('macos')">🍎 macOS</button>
+    <button type="button" class="tab {{ 'active' if client_os == 'linux' }}" data-os="linux" onclick="selectCompanionOs('linux')">🐧 Linux / SteamOS</button>
+    <button type="button" class="tab {{ 'active' if client_os == 'chromebook' }}" data-os="chromebook" onclick="selectCompanionOs('chromebook')">💻 Chromebook / ChromeOS</button>
+  </div>
+
+  <div class="os-pane" id="pane-windows" {{ '' if client_os == 'windows' else 'hidden' }}>
+    <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:10px">
+      <a class="btn primary" href="{{ url_for('monitor_download_windows_exe') }}">⬇ Download GameVault App (.exe)</a>
+      <button type="button" class="btn sm gv-pwa-btn" onclick="triggerPwaApp(this)">＋ Install Browser App Window</button>
+    </div>
+    <p class="hint" style="margin:0"><strong>Real native Windows application</strong> (<code>GameVault-Companion-Windows.exe</code>) with your account pre-linked. Double-click to install &amp; launch — adds Desktop/Start Menu shortcuts, runs natively in your System Tray, and tracks ETW FPS, CPU, GPU, VRAM, and all games automatically.</p>
+  </div>
+
+  <div class="os-pane" id="pane-macos" {{ '' if client_os == 'macos' else 'hidden' }}>
+    <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:10px">
+      <a class="btn primary" href="{{ url_for('monitor_download_macos_app') }}">⬇ Download macOS App (.zip)</a>
+      <button type="button" class="btn sm gv-pwa-btn" onclick="triggerPwaApp(this)">＋ Install Browser App Window</button>
+    </div>
+    <p class="hint" style="margin:0">Downloads and extracts <strong>GameVault Companion.app</strong> pre-linked to your account. Double-click (or drag to <em>Applications</em>) to open the native Mac app window, detect Apple Silicon / Intel specs &amp; installed games, and enable background auto-sync. <small>(First launch from browser: Right-click → Open if macOS Gatekeeper asks.)</small></p>
+  </div>
+
+  <div class="os-pane" id="pane-linux" {{ '' if client_os == 'linux' else 'hidden' }}>
+    <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:10px">
+      <a class="btn primary" href="{{ url_for('monitor_download_linux_deb') }}">⬇ Download Ubuntu / Debian App (.deb)</a>
+      <a class="btn" href="{{ url_for('monitor_download_linux_tarball') }}">⬇ Portable App Bundle (.tar.gz — SteamOS / Fedora / Arch)</a>
+      <button type="button" class="btn sm gv-pwa-btn" onclick="triggerPwaApp(this)">＋ Install Browser App Window</button>
+    </div>
+    <p class="hint" style="margin:0"><strong>Ubuntu / Debian / Mint / Pop!_OS:</strong> Double-click the <code>.deb</code> download to install via Software Center and launch <em>GameVault Companion</em> from your Apps menu.<br><strong>Steam Deck (SteamOS) / Fedora / Arch:</strong> Extract the portable bundle and double-click <em>GameVault Companion</em> (compiled static launcher + auto-menu setup).</p>
+  </div>
+
+  <div class="os-pane" id="pane-chromebook" {{ '' if client_os == 'chromebook' else 'hidden' }}>
+    <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:10px">
+      <button type="button" class="btn primary gv-pwa-btn" onclick="triggerPwaApp(this)">＋ Install Chromebook App (1-Click, No Linux Needed)</button>
+      <a class="btn" href="{{ url_for('monitor_download_chromebook_deb') }}">⬇ Download Chromebook App (.deb for Linux Apps)</a>
+    </div>
+    <p class="hint" style="margin:0"><strong>Instant App (Works on ALL Chromebooks):</strong> Click <em>Install Chromebook App</em> above (or Chrome's Install icon in the address bar) to pin GameVault directly to your Chromebook Shelf.<br><strong>With Chromebook Linux Enabled:</strong> Download <code>GameVault-Companion-Chromebook.deb</code>, double-click it in your <em>Files</em> app, and click <strong>Install</strong> to add hardware &amp; Steam/Minecraft detection to your App Launcher.</p>
+  </div>
+</div>
+<script>
+function selectCompanionOs(os){
+  document.querySelectorAll('#osTabs .tab').forEach(b=>b.classList.toggle('active', b.dataset.os===os));
+  document.querySelectorAll('.os-pane').forEach(p=>p.hidden=(p.id!=='pane-'+os));
+}
+async function triggerPwaApp(btn){
+  const p = window.__gvDeferredInstallPrompt;
+  if (p) {
+    p.prompt();
+    try { await p.userChoice; } catch(_) {}
+    window.__gvDeferredInstallPrompt = null;
+    if (btn) btn.textContent = '✓ App Installed';
+    return;
+  }
+  window.location.href = "{{ url_for('companion_view') }}";
+}
+function syncPwaButtons(){
+  if (!window.__gvDeferredInstallPrompt) return;
+  document.querySelectorAll('.gv-pwa-btn').forEach(b => {
+    if (b.dataset.boundLabel) return;
+    b.dataset.boundLabel = '1';
+  });
+}
+window.addEventListener('gv-pwa-ready', syncPwaButtons);
+syncPwaButtons();
+</script>
+
+<div class="card" style="margin-bottom:18px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px">
+  <div>
+    <span class="badge s-Completed" id="pubUrlBadge">Cloud Hosted 24/7</span>
+    <strong style="margin-left:8px">Public HTTPS Site URL:</strong>
+    <a id="pubUrlLink" href="{{ state.public_url or server_url }}" target="_blank" rel="noopener" style="margin-left:6px;word-break:break-all">{{ state.public_url or server_url }}</a>
+    <div class="hint" style="margin:4px 0 0">Hosted publicly for everyone on Vercel + Supabase PostgreSQL — always online even when this PC is turned off.</div>
+  </div>
+  <div style="display:flex;gap:8px;align-items:center">
+    <button type="button" class="btn sm primary" id="copyPubUrlBtn" onclick="(async()=>{const u=document.getElementById('pubUrlLink')?.textContent?.trim();if(!u)return;try{await navigator.clipboard.writeText(u);this.textContent='Copied!';setTimeout(()=>this.textContent='Copy HTTPS URL',1400);}catch(_){prompt('Copy URL:',u);}})()">Copy HTTPS URL</button>
+    <a class="btn sm" id="openPubUrlBtn" href="{{ state.public_url or server_url }}" target="_blank" rel="noopener">Open Site</a>
+  </div>
+</div>
+
+<div class="grid g2" style="margin-bottom:18px">
+  <div class="card">
+    <div class="toolbar"><h2 style="margin:0">Detected Computer Specs</h2>
+      <a class="btn sm" href="{{ url_for('accounts') }}">View in Account &amp; Rigs</a></div>
+    {% set sp = state.pc_specs or {} %}
+    {% set rd = state.readiness or {} %}
+    {% if sp %}
+    <div class="spec-grid">
+      <div class="spec-item"><div class="k">Rig Name / Machine</div><div class="v">{{ sp.rig_name or '–' }}</div></div>
+      <div class="spec-item"><div class="k">CPU</div><div class="v">{{ sp.cpu_model or '–' }}</div></div>
+      <div class="spec-item"><div class="k">GPU</div><div class="v">{{ sp.gpu_model or '–' }}</div></div>
+      <div class="spec-item"><div class="k">GPU Driver Version</div><div class="v">{{ sp.driver_version or '–' }}</div></div>
+      <div class="spec-item"><div class="k">System RAM</div><div class="v">{{ sp.ram_gb or '–' }} GB</div></div>
+      <div class="spec-item"><div class="k">Supported Resolutions</div><div class="v">{{ (sp.resolutions or [])|join(', ') or '–' }}</div></div>
+    </div>
+    <h3 style="margin-top:16px">Telemetry Readiness Checks</h3>
+    <div class="checks">
+      <span class="badge {{ 's-Completed' if rd.perf_counters else 's-Dropped' }}">CPU/GPU Perf Counters: {{ 'OK' if rd.perf_counters else 'Unavailable' }}</span>
+      <span class="badge {{ 's-Completed' if rd.vram_counters else 's-Dropped' }}">VRAM Counters: {{ 'OK' if rd.vram_counters else 'Unavailable' }}</span>
+      <span class="badge {{ 's-Completed' if rd.etw_fps else 's-Dropped' }}">ETW DXGI/DxgKrnl FPS: {{ 'Active' if rd.etw_fps else 'Blocked / Inactive' }}</span>
+      <span class="badge {{ 's-Completed' if rigs else 's-Backlog' }}">DB Rig Profiles: {{ rigs|length }}</span>
+    </div>
+    {% else %}
+    <p class="empty">Waiting for the Windows monitor to report hardware specs.</p>
+    {% endif %}
+  </div>
+
+  <div class="card">
+    <div class="toolbar"><h2 style="margin:0">Custom Process Rules</h2>
+      <button class="btn sm primary" data-open="ruleDlg">＋ Add Rule</button></div>
+    <p class="hint" style="margin-top:0">Optional: map any specific <code>.exe</code> or window title to an exact GameVault title, storefront, genre, and graphics preset.</p>
+    <div class="tablewrap"><table>
+      <thead><tr><th>Process / Match</th><th>Title</th><th>Store</th><th>Preset</th><th></th></tr></thead>
+      <tbody>
+      {% for r in state.custom_rules or [] %}
+        <tr>
+          <td><code>{{ r.exe }}</code>{% if r.window_match %}<br><small style="color:var(--muted)">title ~ {{ r.window_match }}</small>{% endif %}</td>
+          <td class="title-cell">{{ r.title }}<br><small style="color:var(--muted)">{{ r.genre }}</small></td>
+          <td>{{ r.storefront }}</td>
+          <td>{{ r.graphics_preset }}</td>
+          <td><form class="inline" method="post" action="{{ url_for('monitor_rule_delete', rule_id=r.id) }}"><button class="btn sm danger">Delete</button></form></td>
+        </tr>
+      {% else %}
+        <tr><td colspan="5" class="empty">No custom rules yet. Built-in detection already covers Steam, Xbox/Minecraft, Epic, EA, and active 3D apps.</td></tr>
+      {% endfor %}
+      </tbody>
+    </table></div>
+  </div>
+</div>
+
+<div class="card tablewrap" style="margin-bottom:18px">
+  <div class="toolbar"><h2 style="margin:0">Installed Games Detected on This PC</h2></div>
+  <table>
+    <thead><tr><th>Title</th><th>Launcher / Store</th><th>Developer</th><th>Executable</th><th>Version</th><th>Library Status</th><th></th></tr></thead>
+    <tbody>
+    {% for gitem in installed %}
+      <tr>
+        <td class="title-cell">{{ gitem.title }}</td>
+        <td>{{ gitem.storefront }}</td>
+        <td>{{ gitem.developer or '–' }}</td>
+        <td><code>{{ gitem.exe or '–' }}</code></td>
+        <td>{{ gitem.game_version or '–' }}</td>
+        <td>
+          {% if gitem.in_library %}
+            <a class="badge s-{{ gitem.status }}" href="{{ url_for('entry_detail', entry_id=gitem.entry_id) }}">{{ gitem.status }} · {{ '%.1f'|format(gitem.hours_played) }} h</a>
+          {% else %}
+            <span class="badge s-Backlog">Auto-adds on launch</span>
+          {% endif %}
+        </td>
+        <td>
+          {% if not gitem.in_library %}
+          <form class="inline" method="post" action="{{ url_for('monitor_sync_game') }}">
+            <input type="hidden" name="title" value="{{ gitem.title }}">
+            <input type="hidden" name="storefront" value="{{ gitem.storefront }}">
+            <input type="hidden" name="developer" value="{{ gitem.developer or '' }}">
+            <input type="hidden" name="genre" value="{{ gitem.genre or 'Action' }}">
+            <input type="hidden" name="release_year" value="{{ gitem.release_year or '' }}">
+            <input type="hidden" name="est_hours" value="{{ gitem.est_hours or '' }}">
+            <button class="btn sm primary">Add to Library</button>
+          </form>
+          {% else %}
+          <a class="btn sm" href="{{ url_for('entry_detail', entry_id=gitem.entry_id) }}">Sessions</a>
+          {% endif %}
+        </td>
+      </tr>
+    {% else %}
+      <tr><td colspan="7" class="empty">No installed PC games scanned yet (or monitor not running).</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+
+<div class="card tablewrap">
+  <h2>Latest Auto-Updated Sessions</h2>
+  <table id="recentTbl">
+    <thead><tr><th>Game</th><th>Started</th><th class="num">Length</th><th class="num">Avg FPS</th><th class="num">CPU</th><th class="num">GPU</th><th class="num">Peak VRAM</th></tr></thead>
+    <tbody id="recentBody">
+      <tr><td colspan="7" class="empty">Loading recent sessions…</td></tr>
+    </tbody>
+  </table>
+</div>
+
+<dialog id="ruleDlg"><form method="post" action="{{ url_for('monitor_rule_save') }}">
+  <h2>Add custom game tracking rule</h2>
+  <div class="formgrid">
+    <div class="field"><label>Executable name *</label><input name="exe" required placeholder="e.g. javaw.exe or MyGame.exe"></div>
+    <div class="field"><label>Window title contains (optional)</label><input name="window_match" placeholder="e.g. Minecraft"></div>
+    <div class="field"><label>Game title in GameVault *</label><input name="title" required maxlength="150" placeholder="e.g. Minecraft: Java Edition"></div>
+    <div class="field"><label>Storefront / launcher</label><input name="storefront" value="Direct" maxlength="50"></div>
+    <div class="field"><label>Developer (if new)</label><input name="developer" placeholder="e.g. Mojang Studios" maxlength="100"></div>
+    <div class="field"><label>Primary genre (if new)</label><select name="genre">
+      {% for x in genres %}<option>{{ x.name }}</option>{% endfor %}</select></div>
+    <div class="field"><label>Default graphics preset</label><select name="graphics_preset">
+      {% for p in PRESETS %}<option {{ 'selected' if p=='Custom' }}>{{ p }}</option>{% endfor %}</select></div>
+  </div>
+  <div class="foot"><button type="button" class="btn ghost" data-close>Cancel</button><button class="btn primary">Save rule</button></div>
+</form></dialog>
+{% endblock %}
+
+{% block scripts %}<script>
+window.addEventListener('gv-agent-status', ev => {
+  const d = ev.detail;
+  const pubL = document.getElementById('pubUrlLink'), pubB = document.getElementById('pubUrlBadge'), pubO = document.getElementById('openPubUrlBtn');
+  if (pubL && d.public_url) {
+    pubL.href = d.public_url; pubL.textContent = d.public_url;
+    if (pubO) pubO.href = d.public_url;
+    if (pubB) { pubB.className = 'badge s-Completed'; pubB.textContent = 'Cloud Hosted 24/7'; }
+  }
+  const card = document.getElementById('liveCard');
+  const badge = document.getElementById('agentBadge');
+  const title = document.getElementById('liveTitle');
+  const sub = document.getElementById('liveSub');
+  const stats = document.getElementById('liveStats');
+  const lastSeen = document.getElementById('lastSeenTxt');
+  if (lastSeen) lastSeen.textContent = 'Last PC sync: ' + (d.last_seen || 'never');
+
+  if (d.agent_online && d.active_session) {
+    const s = d.active_session;
+    card.classList.add('live-banner');
+    badge.className = 'badge s-Playing';
+    badge.textContent = '● Playing now' + (s.player_name ? ` · ${s.player_name}` : '');
+    title.textContent = s.game?.title || s.process_name || 'Game';
+    sub.textContent = `Process: ${s.process_name} (PID ${s.pid}) · ${s.game?.storefront || 'PC'} · v${s.game_version || 'unknown'} · Driver ${s.driver_version || d.pc_specs?.driver_version || 'unknown'}`;
+    stats.hidden = false;
+    document.getElementById('stFps').textContent = `${(s.live_fps ?? 0).toFixed(0)} / ${(s.avg_fps ?? 0).toFixed(1)}`;
+    document.getElementById('stCpu').textContent = `${(s.live_cpu ?? 0).toFixed(0)}% / ${(s.avg_cpu ?? 0).toFixed(0)}%`;
+    document.getElementById('stGpu').textContent = `${(s.live_gpu ?? 0).toFixed(0)}% / ${(s.avg_gpu ?? 0).toFixed(0)}%`;
+    document.getElementById('stVram').textContent = `${(s.peak_vram ?? 0).toLocaleString()} MB`;
+    const mins = Math.floor((s.elapsed_sec || 0) / 60), secs = Math.floor((s.elapsed_sec || 0) % 60);
+    document.getElementById('stTime').textContent = `${mins}m ${secs}s · ${s.session_num ? 'Saved #' + s.session_num : 'Sampling…'}`;
+    const igBox = document.getElementById('liveGameStats');
+    const esc2 = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+    if (igBox) {
+      const arr = Array.isArray(s.in_game_stats) ? s.in_game_stats.slice(0, 12) : [];
+      igBox.hidden = arr.length === 0;
+      igBox.innerHTML = arr.map(st => `<div class="stat-tile"><div class="k">${esc2(st.stat_label)}</div><div class="v">${esc2(st.stat_value)}${st.stat_unit ? ` <small style="font-size:12px;color:var(--muted)">${esc2(st.stat_unit)}</small>` : ''}</div></div>`).join('');
+    }
+    const prBox = document.getElementById('livePeers');
+    if (prBox) {
+      const prs = Array.isArray(s.session_peers) ? s.session_peers : [];
+      prBox.hidden = prs.length === 0;
+      prBox.innerHTML = prs.length ? ('<strong style="font-size:12px;color:var(--muted)">Played With:</strong>' + prs.map(pr => `<span class="peer-chip">👥 ${esc2(pr.peer_name)}</span>`).join('')) : '';
+    }
+  } else {
+    card.classList.remove('live-banner');
+    stats.hidden = true;
+    const igBox = document.getElementById('liveGameStats');
+    if (igBox) { igBox.hidden = true; igBox.innerHTML = ''; }
+    const prBox = document.getElementById('livePeers');
+    if (prBox) { prBox.hidden = true; prBox.innerHTML = ''; }
+    if (d.agent_online) {
+      badge.className = 'badge s-Completed';
+      badge.textContent = '● PC connected (recording ready)';
+      title.textContent = 'Waiting for a game launch…';
+      sub.textContent = `Streaming live from ${(d.pc_specs?.rig_name) || 'this PC'} — launch any game to record automatically even when this page is closed.`;
+    } else {
+      badge.className = 'badge s-Backlog';
+      badge.textContent = '● Tracked PC in standby';
+      title.textContent = d.pc_specs?.rig_name || 'Cloud Monitor Ready for Any PC';
+      sub.textContent = 'GameVault stays online 24/7 in the cloud even when this PC is off. Switch to another connected PC or install the background agent on any Windows PC.';
+    }
+  }
+
+  const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const odBox = document.getElementById('otherDevicesBox');
+  const odList = document.getElementById('otherDevicesList');
+  if (odBox && odList && Array.isArray(d.active_devices)) {
+    if (!d.active_devices.length) {
+      odBox.hidden = true;
+      odList.innerHTML = '';
+    } else {
+      odBox.hidden = false;
+      odList.innerHTML = d.active_devices.map(ad => `
+        <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px">
+          <div>
+            <strong>🎮 ${esc(ad.rig_name)}</strong>: playing <strong style="color:#fff">${esc(ad.game_title)}</strong>
+            <small style="color:var(--muted)"> · ${Math.round(ad.live_fps ?? 0)} FPS · CPU ${Math.round(ad.live_cpu ?? 0)}% · GPU ${Math.round(ad.live_gpu ?? 0)}% · ${(ad.peak_vram ?? 0).toLocaleString()} MB VRAM</small>
+          </div>
+          ${d.selected_rig !== ad.rig_name ? `<form class="inline" method="post" action="/monitor/select-rig"><input type="hidden" name="rig_name" value="${esc(ad.rig_name)}"><button class="btn sm primary">Watch This PC</button></form>` : `<span class="badge s-Playing">Viewing Now</span>`}
+        </div>`).join('');
+    }
+  }
+  const krBar = document.getElementById('knownRigsBar');
+  if (krBar && Array.isArray(d.known_rigs) && d.known_rigs.length) {
+    krBar.innerHTML = d.known_rigs.map(kr => `
+      <form class="inline" method="post" action="/monitor/select-rig">
+        <input type="hidden" name="rig_name" value="${esc(kr.rig_name)}">
+        <button class="chip" style="cursor:pointer;border:1px solid ${d.selected_rig === kr.rig_name ? 'var(--accent)' : 'var(--line)'};background:${d.selected_rig === kr.rig_name ? 'var(--card2)' : 'transparent'}">
+          <span>${kr.playing ? '🎮' : (kr.online ? '🟢' : '⚫')}</span>
+          <strong>${esc(kr.rig_name)}</strong>
+          <small style="color:var(--muted)">· ${kr.playing ? ('Playing ' + esc(kr.active_title) + ' (' + Math.round(kr.live_fps ?? kr.avg_fps ?? 0) + ' fps)') : (kr.online ? 'Connected' : 'Standby')}</small>
+        </button>
+      </form>`).join('');
+  }
+  const body = document.getElementById('recentBody');
+  if (body && Array.isArray(d.recent_sessions)) {
+    if (!d.recent_sessions.length) {
+      body.innerHTML = '<tr><td colspan="7" class="empty">No sessions logged for this user yet.</td></tr>';
+    } else {
+      body.innerHTML = d.recent_sessions.map(r => `
+        <tr>
+          <td class="title-cell"><a href="/library/${Number(r.entry_id)}" style="color:var(--text)">${esc(r.title)}</a> <span class="tag">#${Number(r.session_num)}</span>${r.player_name ? ` <small style="color:var(--muted)">(${esc(r.player_name)})</small>` : ''}</td>
+          <td>${esc(r.start_time)}</td>
+          <td class="num">${Number(r.minutes)} min</td>
+          <td class="num">${Number(r.avg_fps).toFixed(1)}</td>
+          <td class="num">${Number(r.avg_cpu).toFixed(0)}%</td>
+          <td class="num">${Number(r.avg_gpu).toFixed(0)}%</td>
+          <td class="num">${Number(r.peak_vram).toLocaleString()} MB</td>
+        </tr>`).join('');
+    }
+  }
+});
+</script>{% endblock %}

@@ -1,0 +1,44 @@
+{% extends "base.html" %}{% block title %}{{ 'Edit game' if game else 'New game' }}{% endblock %}{% block content %}
+<a href="{{ url_for('catalog', tab='games') }}">← Back to catalog</a>
+<h1 style="margin-top:10px">{{ 'Edit ' ~ game.title if game else 'Add a game to the catalog' }}</h1><p class="sub">Fields marked * are required.</p>
+<form method="post" class="card" style="max-width:820px">
+  <div class="formgrid">
+    <div class="field" style="grid-column:1/-1"><label>Title *</label><input name="title" required maxlength="150" value="{{ game.title if game }}"></div>
+    <div class="field"><label>Developer *</label><select name="dev_id" required>
+      {% for d in devs %}<option value="{{ d.dev_id }}" {{ 'selected' if game and game.dev_id==d.dev_id }}>{{ d.name }}</option>{% endfor %}</select>
+      <div class="hint">Missing? <a href="{{ url_for('catalog', tab='developers') }}">Add a developer</a>.</div></div>
+    <div class="field"><label>Release year *</label><input type="number" name="release_year" min="1970" max="2100" required value="{{ game.release_year if game }}"></div>
+    <div class="field"><label>Estimated hours to finish *</label><input type="number" name="est_hours" min="0.5" max="9999" step="0.5" required value="{{ game.est_hours if game }}"></div>
+    <div class="field"><label>Kind *</label>
+      {% if game %}<input disabled value="{{ 'Base game' if game.game_type=='BASE' else 'DLC / expansion' }}"><div class="hint">The kind can't change after creation.</div>
+      {% else %}<select name="game_type" id="kind"><option value="BASE">Base game</option><option value="DLC">DLC / expansion</option></select>{% endif %}</div>
+  </div>
+  {% set kind = game.game_type if game else 'BASE' %}
+  <div class="formgrid" id="baseFields" {{ 'hidden' if kind=='DLC' }}>
+    <div class="field"><label>Metacritic score (0–100)</label><input type="number" name="metacritic" min="0" max="100" value="{{ game.metacritic if game and game.metacritic is not none }}"></div>
+  </div>
+  <div class="formgrid" id="dlcFields" {{ 'hidden' if kind=='BASE' }}>
+    <div class="field"><label>Expansion type *</label><input name="expansion_type" maxlength="30" list="etypes" value="{{ game.expansion_type if game and game.expansion_type }}">
+      <datalist id="etypes"><option>Story</option><option>Expansion</option><option>Season Pass</option><option>Cosmetic</option></datalist></div>
+    <div class="field"><label>Base game *</label><select name="base_game_id">
+      {% for b in bases %}<option value="{{ b.game_id }}" {{ 'selected' if game and game.base_game_id==b.game_id }}>{{ b.title }}</option>{% endfor %}</select></div>
+  </div>
+  <div class="field"><label>Genres * <span style="font-weight:400">(tick all that apply, then pick the primary one with ★)</span></label>
+    <div class="checks">
+      {% for x in genres %}
+      <span class="chip"><input type="checkbox" name="genre_ids" value="{{ x.genre_id }}" {{ 'checked' if x.genre_id in chosen }}> {{ x.name }}
+        <label title="Primary genre" style="margin:0;display:inline-flex;align-items:center;gap:2px;color:var(--warn)">
+          <input type="radio" name="primary_genre" value="{{ x.genre_id }}" {{ 'checked' if x.genre_id==primary }} style="width:auto">★</label></span>
+      {% endfor %}
+    </div></div>
+  <div style="display:flex;gap:10px"><button class="btn primary">Save game</button><a class="btn ghost" href="{{ url_for('catalog', tab='games') }}">Cancel</a></div>
+</form>
+{% endblock %}
+{% block scripts %}<script>
+const kind=document.getElementById('kind');
+if (kind) kind.onchange=()=>{ const dlc=kind.value==='DLC';
+  document.getElementById('baseFields').hidden=dlc; document.getElementById('dlcFields').hidden=!dlc;
+  document.querySelector('[name=expansion_type]').required=dlc; };
+// picking a primary also ticks that genre
+document.querySelectorAll('[name=primary_genre]').forEach(r=>r.onchange=()=>{ r.closest('.chip').querySelector('[name=genre_ids]').checked=true; });
+</script>{% endblock %}

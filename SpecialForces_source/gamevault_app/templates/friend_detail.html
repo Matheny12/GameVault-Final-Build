@@ -1,0 +1,150 @@
+{% extends "base.html" %}{% block title %}{{ friend.first_name }} {{ friend.last_name }} · Friend Profile{% endblock %}{% block content %}
+<a href="{{ url_for('friends_hub') }}">← Back to Friends</a>
+<div class="pagehead" style="margin-top:10px">
+  <div>
+    <h1>{{ friend.first_name }} {{ friend.last_name }}{% if rel.nickname %} <span class="tag" style="font-size:13px">{{ rel.nickname }}</span>{% endif %}</h1>
+    <p class="sub">{{ friend.email }} · Member since {{ friend.registered_date.strftime('%b %d, %Y') }} · Last login: {{ friend.last_login.strftime('%b %d, %Y %H:%M') if friend.last_login else 'N/A' }}</p>
+  </div>
+  <form class="inline" method="post" action="{{ url_for('friends_remove', friend_id=friend.user_id) }}" data-confirm="Remove {{ friend.first_name }} {{ friend.last_name }} from your friends list?">
+    <button class="btn danger">Remove Friend</button>
+  </form>
+</div>
+
+<div class="kpis">
+  <div class="card kpi"><div class="v">{{ entries|length }}</div><div class="l">Games Owned</div></div>
+  <div class="card kpi accent"><div class="v">{{ '%.1f'|format(entries|sum(attribute='hours_played')) }} h</div><div class="l">Total Hours</div></div>
+  <div class="card kpi"><div class="v">{{ rigs|length }}</div><div class="l">PC Rigs</div></div>
+  <div class="card kpi"><div class="v">{{ identities|length }}</div><div class="l">Player Handles</div></div>
+  <div class="card kpi"><div class="v">{{ organized_games|length }}</div><div class="l">Games With Stats</div></div>
+</div>
+
+<div class="grid g2" style="margin-bottom:18px">
+  <div class="card">
+    <h2 style="margin-bottom:10px">{{ friend.first_name }}'s In-Game Handles</h2>
+    <div style="display:flex;gap:8px;flex-wrap:wrap">
+      {% for idn in identities %}
+      <span class="badge s-Playing">👤 {{ idn.player_name }} · {{ idn.platform_name }}</span>
+      {% else %}
+      <p class="empty" style="padding:14px">No in-game handles detected yet.</p>
+      {% endfor %}
+    </div>
+    <h2 style="margin:18px 0 10px">{{ friend.first_name }}'s PC Rigs</h2>
+    {% for r in rigs %}
+    <div class="spec-item" style="margin-bottom:10px">
+      <div class="k">{{ r.rig_name }} · {{ r.ram_gb }} GB RAM{% if r.res %} · {{ r.res }}{% endif %}</div>
+      <div class="v">{{ r.cpu_model }} · {{ r.gpu_model }}</div>
+    </div>
+    {% else %}
+    <p class="empty" style="padding:14px">No rigs registered yet.</p>
+    {% endfor %}
+  </div>
+
+  <div class="card tablewrap">
+    <h2 style="margin-bottom:10px">Game Library ({{ entries|length }})</h2>
+    <table><thead><tr><th>Game</th><th>Launcher</th><th>Status</th><th class="num">Hours</th></tr></thead><tbody>
+    {% for e in entries[:12] %}<tr>
+      <td class="title-cell">{{ e.title }}</td><td>{{ e.storefront }}</td>
+      <td><span class="badge s-{{ e.status }}">{{ e.status }}</span></td>
+      <td class="num">{{ '%.1f'|format(e.hours_played) }} h</td>
+    </tr>{% else %}<tr><td colspan="4" class="empty">No games in library yet.</td></tr>{% endfor %}</tbody></table>
+  </div>
+</div>
+
+<div class="card" style="margin-bottom:16px">
+  <div class="toolbar"><h2 style="margin:0">Stats Organized by Game ({{ organized_games|length }})</h2>
+    <input id="frGameSearch" type="search" placeholder="Search games…" style="max-width:240px">
+  </div>
+  {% if organized_games %}
+  <div class="game-picker-grid">
+    {% for ggrp in organized_games %}
+    <button type="button" class="game-pick" data-fr-entry="{{ ggrp.entry_id }}"
+      data-search="{{ (ggrp.game_title ~ ' ' ~ ggrp.storefront ~ ' ' ~ (ggrp.players|join(' ')))|lower }}">
+      <div class="gp-top"><span class="gp-title">{{ ggrp.game_title }}</span><span class="badge s-Playing">{{ ggrp.stats|length }} stats</span></div>
+      <div class="gp-meta"><span>{{ ggrp.storefront }}</span><span>{{ '%.1f'|format(ggrp.hours_played) }} h</span></div>
+    </button>
+    {% endfor %}
+  </div>
+  <p id="frPickHint" class="hint" style="margin:10px 0 0">Click a game above to open its categorized stats.</p>
+  {% else %}
+  <p class="empty" style="padding:18px">No in-game stats tracked for {{ friend.first_name }} yet.</p>
+  {% endif %}
+</div>
+
+{% for ggrp in organized_games %}
+<div id="frpanel-{{ ggrp.entry_id }}" class="card game-stats-card" hidden>
+  <div class="game-stats-head">
+    <div>
+      <h2 style="margin:0;display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+        <span>{{ ggrp.game_title }}</span>
+        <span class="badge s-Backlog">{{ ggrp.storefront }}</span>
+        {% for pl in ggrp.players %}<span class="badge s-Playing">👤 {{ pl }}</span>{% endfor %}
+      </h2>
+      <div class="hint" style="margin:4px 0 0">{{ ggrp.stats|length }} stats tracked · {{ '%.1f'|format(ggrp.hours_played) }} h logged</div>
+    </div>
+    <button type="button" class="btn sm ghost" data-fr-close>Collapse ×</button>
+  </div>
+  {% if ggrp.highlights %}
+  <div class="highlight-strip">
+    {% for hl in ggrp.highlights %}
+    <div class="hl-tile">
+      <div class="k">{{ hl.stat_label }}</div>
+      <div class="v">{{ hl.stat_value }}{% if hl.stat_unit %} <small style="font-size:13px;font-weight:600">{{ hl.stat_unit }}</small>{% endif %}</div>
+      <div class="m">{{ hl.category }} · {{ hl.source }}</div>
+    </div>
+    {% endfor %}
+  </div>
+  {% endif %}
+  {% for cat_name, cat_items in ggrp.ordered_categories %}
+  <div class="cat-title">{{ cat_name }} ({{ cat_items|length }})</div>
+  <div class="stat-grid">
+    {% for r in cat_items %}
+    <div class="stat-tile">
+      <div class="top"><span class="k">{{ r.stat_label }}</span></div>
+      <div class="v">{{ r.stat_value }}{% if r.stat_unit %} <small style="font-size:12px;color:var(--muted)">{{ r.stat_unit }}</small>{% endif %}</div>
+      <div class="meta"><span>{{ r.player_name or '–' }}</span><span>{{ r.source }}</span></div>
+    </div>
+    {% endfor %}
+  </div>
+  {% endfor %}
+  {% if ggrp.peers %}
+  <div class="peer-bar">
+    <strong style="font-size:12px;color:var(--muted)">Played With:</strong>
+    {% for pr in ggrp.peers %}<span class="peer-chip">👥 {{ pr.peer_name }} <small style="color:var(--muted)">({{ pr.peer_source }})</small></span>{% endfor %}
+  </div>
+  {% endif %}
+</div>
+{% endfor %}
+
+<div class="card tablewrap" style="margin-top:18px">
+  <h2 style="margin-bottom:10px">Recent Play Sessions</h2>
+  <table><thead><tr><th>Game</th><th>Player</th><th>Date</th><th class="num">Length</th><th>Rig</th><th class="num">Avg FPS</th></tr></thead><tbody>
+  {% for s in sessions %}<tr>
+    <td class="title-cell">{{ s.title }} <span class="tag">#{{ s.session_num }}</span></td>
+    <td>{{ s.player_name or '–' }}</td>
+    <td>{{ s.start_time.strftime('%b %d, %Y %H:%M') }}</td>
+    <td class="num">{{ s.minutes }} min</td>
+    <td>{{ s.rig_name }}</td>
+    <td class="num">{{ '%.1f'|format(s.avg_fps) }}</td>
+  </tr>{% else %}<tr><td colspan="6" class="empty">No play sessions yet.</td></tr>{% endfor %}</tbody></table>
+</div>
+{% endblock %}
+
+{% block scripts %}<script>
+(() => {
+  const s = document.getElementById('frGameSearch');
+  const cards = [...document.querySelectorAll('[data-fr-entry]')];
+  const panels = [...document.querySelectorAll('[id^="frpanel-"]')];
+  const hint = document.getElementById('frPickHint');
+  const pick = eid => {
+    cards.forEach(c => c.classList.toggle('active', eid && c.dataset.frEntry === String(eid)));
+    panels.forEach(p => { p.hidden = !(eid && p.id === `frpanel-${eid}`); });
+    if (hint) hint.hidden = Boolean(eid);
+  };
+  cards.forEach(c => c.addEventListener('click', () => pick(c.classList.contains('active') ? null : c.dataset.frEntry)));
+  document.querySelectorAll('[data-fr-close]').forEach(b => b.addEventListener('click', () => pick(null)));
+  if (s) s.addEventListener('input', () => {
+    const q = s.value.trim().toLowerCase();
+    cards.forEach(c => { c.hidden = Boolean(q && !(c.dataset.search || '').includes(q)); });
+  });
+})();
+</script>{% endblock %}

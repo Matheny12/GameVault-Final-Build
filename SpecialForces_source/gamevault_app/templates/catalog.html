@@ -1,0 +1,53 @@
+{% extends "base.html" %}{% block title %}Catalog{% endblock %}{% block content %}
+<h1>Catalog</h1><p class="sub">The shared list of games, developers, genres and platforms everyone's library draws from.</p>
+<div class="tabs">
+  {% for t, label in [('games','Games'),('developers','Developers'),('genres','Genres'),('platforms','Platforms')] %}
+  <a href="{{ url_for('catalog', tab=t) }}" class="{{ 'active' if tab==t }}">{{ label }}</a>{% endfor %}
+</div>
+<div class="toolbar">
+  <form method="get"><input type="hidden" name="tab" value="{{ tab }}"><input name="q" value="{{ search }}" placeholder="Search {{ tab }}…" style="width:260px"><button class="btn">Search</button></form>
+  {% if tab=='games' %}<a class="btn primary" href="{{ url_for('game_form') }}">＋ New game</a>
+  {% else %}<button class="btn primary" data-open="simpleDlg">＋ New {{ tab[:-1] }}</button>{% endif %}
+</div>
+<div class="card tablewrap"><table>
+{% if tab=='games' %}
+  <thead><tr><th>Title</th><th>Type</th><th>Developer</th><th class="num">Year</th><th class="num">Est. h</th><th>Genres</th><th class="num">Metacritic</th><th class="num">In libraries</th><th></th></tr></thead><tbody>
+  {% for r in rows %}<tr>
+    <td class="title-cell">{{ r.title }}{% if r.base_title %}<br><small style="color:var(--muted)">expands {{ r.base_title }}</small>{% endif %}</td>
+    <td>{% if r.game_type=='DLC' %}<span class="tag" style="margin:0">DLC · {{ r.expansion_type }}</span>{% else %}<span class="tag" style="margin:0">Base game</span>{% endif %}</td>
+    <td>{{ r.developer }}</td><td class="num">{{ r.release_year }}</td><td class="num">{{ '%g'|format(r.est_hours|float) }}</td>
+    <td>{{ r.genres or '–' }}</td><td class="num">{{ r.metacritic if r.metacritic is not none else '–' }}</td><td class="num">{{ r.owners }}</td>
+    <td><div class="actions"><a class="btn sm" href="{{ url_for('game_form', game_id=r.game_id) }}">Edit</a>
+      <form class="inline" method="post" action="{{ url_for('game_delete', game_id=r.game_id) }}" data-confirm="Delete {{ r.title }}{{ ' and its DLCs' if r.game_type=='BASE' }}?"><button class="btn sm danger" {{ 'disabled title="In use by a library"'|safe if r.owners }}>Delete</button></form></div></td></tr>
+  {% else %}<tr><td colspan="9" class="empty">No games found.</td></tr>{% endfor %}</tbody>
+{% elif tab=='developers' %}
+  <thead><tr><th>Name</th><th>Country</th><th class="num">Games</th><th></th></tr></thead><tbody>
+  {% for r in rows %}<tr><td class="title-cell">{{ r.name }}</td><td>{{ r.country or '–' }}</td><td class="num">{{ r.games }}</td>
+    <td><div class="actions"><button class="btn sm" data-open="simpleDlg" data-fill='{{ {"_title":"Edit developer","id":r.dev_id,"name":r.name,"country":r.country}|tojson }}'>Edit</button>
+    <form class="inline" method="post" action="{{ url_for('simple_delete', tab=tab, rid=r.dev_id) }}" data-confirm="Delete {{ r.name }}?"><button class="btn sm danger">Delete</button></form></div></td></tr>
+  {% else %}<tr><td colspan="4" class="empty">None found.</td></tr>{% endfor %}</tbody>
+{% elif tab=='genres' %}
+  <thead><tr><th>Name</th><th class="num">Games</th><th></th></tr></thead><tbody>
+  {% for r in rows %}<tr><td class="title-cell">{{ r.name }}</td><td class="num">{{ r.games }}</td>
+    <td><div class="actions"><button class="btn sm" data-open="simpleDlg" data-fill='{{ {"_title":"Edit genre","id":r.genre_id,"name":r.name}|tojson }}'>Edit</button>
+    <form class="inline" method="post" action="{{ url_for('simple_delete', tab=tab, rid=r.genre_id) }}" data-confirm="Delete {{ r.name }}?"><button class="btn sm danger">Delete</button></form></div></td></tr>
+  {% else %}<tr><td colspan="3" class="empty">None found.</td></tr>{% endfor %}</tbody>
+{% else %}
+  <thead><tr><th>Name</th><th>Type</th><th class="num">Library entries</th><th></th></tr></thead><tbody>
+  {% for r in rows %}<tr><td class="title-cell">{{ r.name }}</td><td><span class="tag" style="margin:0">{{ r.platform_type }}</span></td><td class="num">{{ r.entries }}</td>
+    <td><div class="actions"><button class="btn sm" data-open="simpleDlg" data-fill='{{ {"_title":"Edit platform","id":r.platform_id,"name":r.name,"platform_type":r.platform_type}|tojson }}'>Edit</button>
+    <form class="inline" method="post" action="{{ url_for('simple_delete', tab=tab, rid=r.platform_id) }}" data-confirm="Delete {{ r.name }}?"><button class="btn sm danger">Delete</button></form></div></td></tr>
+  {% else %}<tr><td colspan="4" class="empty">None found.</td></tr>{% endfor %}</tbody>
+{% endif %}
+</table></div>
+
+{% if tab!='games' %}
+<dialog id="simpleDlg"><form method="post" action="{{ url_for('simple_save', tab=tab) }}">
+  <h2 data-title="New {{ tab[:-1] }}">New {{ tab[:-1] }}</h2><input type="hidden" name="id">
+  <div class="field"><label>Name</label><input name="name" required maxlength="100"></div>
+  {% if tab=='developers' %}<div class="field"><label>Country (optional)</label><input name="country" maxlength="60"></div>{% endif %}
+  {% if tab=='platforms' %}<div class="field"><label>Type</label><select name="platform_type">{% for t in PLATFORM_TYPES %}<option>{{ t }}</option>{% endfor %}</select></div>{% endif %}
+  <div class="foot"><button type="button" class="btn ghost" data-close>Cancel</button><button class="btn primary">Save</button></div>
+</form></dialog>
+{% endif %}
+{% endblock %}

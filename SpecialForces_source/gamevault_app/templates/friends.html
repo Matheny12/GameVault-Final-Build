@@ -1,0 +1,163 @@
+{% extends "base.html" %}{% block title %}Friends &amp; Co-op{% endblock %}{% block content %}
+<div class="pagehead">
+  <div>
+    <h1>Friends &amp; Players You Played With</h1>
+    <p class="sub">Add friends to your account's database, visit their game/stats page, and view teammates pulled automatically from multiplayer sessions.</p>
+  </div>
+  <div style="display:flex;gap:10px;flex-wrap:wrap">
+    <button class="btn" data-open="peerDlg">＋ Tag Teammate</button>
+    <button class="btn primary" data-open="addFriendDlg">＋ Add Friend</button>
+  </div>
+</div>
+
+<div class="grid g2" style="margin-bottom:18px">
+  <div class="card">
+    <h2 style="margin-bottom:6px">Add Friend by Email, Name, or Gamertag</h2>
+    <p class="hint" style="margin-top:0">Saved per account in PostgreSQL (`FRIENDSHIP`). Enter another GameVault account's email, full name, or tracked player handle.</p>
+    <form method="post" action="{{ url_for('friends_add') }}" class="row">
+      <div class="field"><label>Email, Full Name, or Player Handle</label><input name="email_or_handle" required placeholder="e.g. friend@example.com or Matheny12"></div>
+      <div class="field" style="max-width:170px"><label>Nickname (optional)</label><input name="nickname" placeholder="e.g. Squad Duo"></div>
+      <button class="btn primary">Add Friend</button>
+    </form>
+  </div>
+
+  <div class="card">
+    <h2 style="margin-bottom:6px">Find Registered GameVault Accounts</h2>
+    <form method="get" action="{{ url_for('friends_hub') }}" class="row" style="margin-bottom:12px">
+      <div class="field"><label>Search users or handles</label><input name="q" value="{{ qtxt }}" placeholder="Filter by name, email, or handle…"></div>
+      <button class="btn primary">Search</button>
+      {% if qtxt %}<a class="btn ghost" href="{{ url_for('friends_hub') }}">Reset</a>{% endif %}
+    </form>
+    {% if discover %}
+    <div style="display:flex;flex-direction:column;gap:8px;max-height:190px;overflow-y:auto">
+      {% for u in discover %}
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:8px 10px;background:var(--bg2);border:1px solid var(--line);border-radius:10px">
+        <div>
+          <strong>{{ u.first_name }} {{ u.last_name }}</strong> <small style="color:var(--muted)">({{ u.email }})</small>
+          {% if u.handles %}<br><small style="color:var(--accent2)">Handles: {{ u.handles }}</small>{% endif %}
+        </div>
+        <form class="inline" method="post" action="{{ url_for('friends_add') }}">
+          <input type="hidden" name="friend_user_id" value="{{ u.user_id }}">
+          <button class="btn sm primary">＋ Add</button>
+        </form>
+      </div>
+      {% endfor %}
+    </div>
+    {% else %}
+    <p class="hint" style="margin:6px 0 0">No other unregistered-to-you GameVault accounts found{% if qtxt %} matching "{{ qtxt }}"{% endif %}. Any teammate who creates a GameVault account can be added here immediately.</p>
+    {% endif %}
+  </div>
+</div>
+
+{% if incoming %}
+<div class="card" style="margin-bottom:18px;border-color:rgba(34,211,238,.4)">
+  <h2 style="margin-bottom:10px">People Who Added You ({{ incoming|length }})</h2>
+  <div style="display:flex;gap:12px;flex-wrap:wrap">
+    {% for inc in incoming %}
+    <div style="display:flex;align-items:center;gap:12px;padding:10px 14px;background:var(--bg2);border:1px solid var(--line);border-radius:10px">
+      <div>
+        <strong>{{ inc.first_name }} {{ inc.last_name }}</strong> <small style="color:var(--muted)">{{ inc.email }}</small>
+        {% if inc.handles %}<br><small style="color:var(--accent2)">Handles: {{ inc.handles }}</small>{% endif %}
+      </div>
+      <form class="inline" method="post" action="{{ url_for('friends_add') }}">
+        <input type="hidden" name="friend_user_id" value="{{ inc.user_id }}">
+        <button class="btn sm primary">Add Back</button>
+      </form>
+    </div>
+    {% endfor %}
+  </div>
+</div>
+{% endif %}
+
+<div class="card" style="margin-bottom:18px">
+  <div class="toolbar"><h2 style="margin:0">My Friends ({{ friends|length }})</h2></div>
+  {% if friends %}
+  <div class="friends-grid">
+    {% for fr in friends %}
+    <div class="friend-card">
+      <div>
+        <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px">
+          <div>
+            <strong style="font-size:17px">{{ fr.first_name }} {{ fr.last_name }}</strong>
+            {% if fr.nickname %}<span class="tag">{{ fr.nickname }}</span>{% endif %}
+            <div class="hint" style="margin:2px 0 0">{{ fr.email }}</div>
+          </div>
+          <span class="badge s-Playing">{{ fr.game_count }} games</span>
+        </div>
+        <div style="display:flex;gap:12px;margin-top:10px;font-size:13px;color:var(--muted)">
+          <span>⏱ {{ '%.1f'|format(fr.total_hours) }} h played</span>
+          <span>🖥 {{ fr.rig_count }} rig(s)</span>
+        </div>
+        {% if fr.handles %}<div class="hint" style="margin-top:6px;color:var(--accent2)">In-Game Handles: {{ fr.handles }}</div>{% endif %}
+        <div class="hint" style="margin-top:4px">Last seen: {{ fr.last_login.strftime('%b %d, %Y %H:%M') if fr.last_login else 'No recent login' }}</div>
+      </div>
+      <div style="display:flex;gap:8px;justify-content:space-between;align-items:center">
+        <a class="btn sm primary" href="{{ url_for('friend_detail', friend_id=fr.user_id) }}">View Friend Page →</a>
+        <form class="inline" method="post" action="{{ url_for('friends_remove', friend_id=fr.user_id) }}" data-confirm="Remove {{ fr.first_name }} {{ fr.last_name }} from your friends list?">
+          <button class="btn sm danger">Remove</button>
+        </form>
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+  {% else %}
+  <p class="empty">You haven't added any friends yet. Add another GameVault user above to see their profile, library, rigs, and stats.</p>
+  {% endif %}
+</div>
+
+<div class="card tablewrap">
+  <div class="toolbar"><h2 style="margin:0">People You Played With ({{ recent_peers|length }})</h2><button class="btn sm" data-open="peerDlg">＋ Tag Player</button></div>
+  <p class="hint" style="margin-top:0">Automatically pulled from multiplayer lobbies, Minecraft server/chat logs, Godot relay rooms, or tagged manually while playing.</p>
+  <table>
+    <thead><tr><th>Teammate Username</th><th>Game</th><th>Detected From</th><th>Last Seen</th><th>GameVault Account</th><th></th></tr></thead>
+    <tbody>
+    {% for p in recent_peers %}
+      <tr>
+        <td class="title-cell">👤 {{ p.peer_name }}</td>
+        <td>{{ p.game_title }} <small style="color:var(--muted)">({{ p.storefront }})</small></td>
+        <td><span class="badge s-Backlog">{{ p.peer_source }}</span></td>
+        <td><small style="color:var(--muted)">{{ p.last_seen.strftime('%b %d, %Y %H:%M') }}</small></td>
+        <td>
+          {% if p.matched_user_id and p.matched_user_id != g.user.user_id %}
+            {% if p.is_friend %}
+              <a class="badge s-Completed" href="{{ url_for('friend_detail', friend_id=p.matched_user_id) }}">Friend: {{ p.matched_first }} {{ p.matched_last }} →</a>
+            {% else %}
+              <form class="inline" method="post" action="{{ url_for('friends_add') }}">
+                <input type="hidden" name="friend_user_id" value="{{ p.matched_user_id }}">
+                <button class="btn sm primary">＋ Add {{ p.matched_first }}</button>
+              </form>
+            {% endif %}
+          {% elif p.matched_user_id == g.user.user_id %}
+            <span class="badge s-Playing">Your Handle</span>
+          {% else %}
+            <small style="color:var(--muted)">External player (no GameVault account linked)</small>
+          {% endif %}
+        </td>
+        <td><form class="inline" method="post" action="{{ url_for('friends_peer_delete', peer_id=p.peer_id) }}"><button class="btn sm danger">Remove</button></form></td>
+      </tr>
+    {% else %}
+      <tr><td colspan="6" class="empty">No multiplayer teammate usernames detected yet. Play a multiplayer game (e.g. Minecraft server/chat, Endless Decay relay room) or click ＋ Tag Player.</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+
+<dialog id="addFriendDlg"><form method="post" action="{{ url_for('friends_add') }}">
+  <h2>Add friend by email or handle</h2>
+  <div class="field"><label>Email, Full Name, or In-Game Handle *</label><input name="email_or_handle" required placeholder="friend@example.com or Matheny12"></div>
+  <div class="field"><label>Nickname (optional)</label><input name="nickname" placeholder="e.g. Co-op Partner"></div>
+  <div class="foot"><button type="button" class="btn ghost" data-close>Cancel</button><button class="btn primary">Add Friend</button></div>
+</form></dialog>
+
+<dialog id="peerDlg"><form method="post" action="{{ url_for('friends_peer_add') }}">
+  <h2>Tag someone you played with</h2>
+  <div class="formgrid">
+    <div class="field"><label>Game *</label><select name="entry_id" required>
+      {% for en in entries %}<option value="{{ en.entry_id }}">{{ en.title }} ({{ en.storefront }})</option>{% endfor %}
+    </select></div>
+    <div class="field"><label>Player username *</label><input name="peer_name" required maxlength="100" placeholder="e.g. Teammate99"></div>
+  </div>
+  <div class="field"><label>Source / Lobby</label><input name="peer_source" value="Co-op Session" maxlength="60"></div>
+  <div class="foot"><button type="button" class="btn ghost" data-close>Cancel</button><button class="btn primary">Save</button></div>
+</form></dialog>
+{% endblock %}

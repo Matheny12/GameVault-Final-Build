@@ -1,0 +1,107 @@
+{% extends "base.html" %}{% block title %}{{ e.title }}{% endblock %}{% block content %}
+<a href="{{ url_for('library') }}">← Back to library</a>
+<div class="pagehead" style="margin-top:10px">
+  <div><h1>{{ e.title }}</h1><p class="sub">{{ e.developer }} · {{ e.release_year }} · {{ e.platform }} via {{ e.storefront }} ({{ e.ownership_fmt }})</p></div>
+  <div style="display:flex;gap:10px;flex-wrap:wrap">
+    <button class="btn" data-open="addStatDlg">＋ Log In-Game Stat</button>
+    {% if e.platform_type=='PC' %}<a class="btn primary" href="{{ url_for('session_new', entry_id=e.entry_id) }}">＋ Log session</a>{% endif %}
+  </div>
+</div>
+<div class="kpis">
+  <div class="card kpi"><div class="v"><span class="badge s-{{ e.status }}" style="font-size:16px">{{ e.status }}</span></div><div class="l">Status</div></div>
+  <div class="card kpi"><div class="v">{{ e.rating or '–' }}</div><div class="l">Rating / 10</div></div>
+  <div class="card kpi"><div class="v">{{ '%.1f'|format(e.hours_played) }} h</div><div class="l">Played</div></div>
+  <div class="card kpi"><div class="v">{{ '%g'|format(e.est_hours|float) }} h</div><div class="l">Estimated length</div></div>
+  <div class="card kpi accent"><div class="v">{{ '%.0f'|format(e.completion_pct) }}%</div><div class="l">Completion</div></div>
+</div>
+
+<div class="card" style="margin-bottom:18px">
+  <div class="toolbar"><h2 style="margin:0">In-Game &amp; Player Stats ({{ in_stats|length }})</h2>
+    <div style="display:flex;gap:8px;flex-wrap:wrap">
+      <a class="btn sm" href="{{ url_for('stats_hub', entry_id=e.entry_id) }}">Open Stats Hub</a>
+      <button class="btn sm" data-open="tagPeerDlg">＋ Tag Teammate</button>
+      <button class="btn sm primary" data-open="addStatDlg">＋ Track Any Stat</button>
+    </div>
+  </div>
+  {% if organized_game %}
+    {% if organized_game.highlights %}
+    <div class="highlight-strip">
+      {% for hl in organized_game.highlights %}
+      <div class="hl-tile">
+        <div class="k">{{ hl.stat_label }}</div>
+        <div class="v">{{ hl.stat_value }}{% if hl.stat_unit %} <small style="font-size:13px;font-weight:600">{{ hl.stat_unit }}</small>{% endif %}</div>
+        <div class="m">{{ hl.category }} · {{ hl.source }}</div>
+      </div>
+      {% endfor %}
+    </div>
+    {% endif %}
+    {% for cat_name, cat_items in organized_game.ordered_categories %}
+    <div class="cat-title">{{ cat_name }} ({{ cat_items|length }})</div>
+    <div class="stat-grid">
+      {% for st in cat_items %}
+      <div class="stat-tile">
+        <div class="top">
+          <span class="k">{{ st.stat_label }}</span>
+          <form class="inline" method="post" action="{{ url_for('stats_delete', stat_id=st.stat_id) }}" title="Delete stat"><button class="stat-del">×</button></form>
+        </div>
+        <div class="v">{{ st.stat_value }}{% if st.stat_unit %} <small style="font-size:12px;color:var(--muted)">{{ st.stat_unit }}</small>{% endif %}</div>
+        <div class="meta"><span>{{ st.player_name or '–' }}</span><span>{{ st.source }}</span></div>
+      </div>
+      {% endfor %}
+    </div>
+    {% endfor %}
+  {% else %}
+  <p class="empty">No in-game stats captured for {{ e.title }} yet. Launch it on Windows, click Scan All Launchers, or click ＋ Track Any Stat.</p>
+  {% endif %}
+  {% if peers %}
+  <div class="peer-bar">
+    <strong style="font-size:12px;color:var(--muted)">Played With:</strong>
+    {% for pr in peers %}
+    <span class="peer-chip">
+      👥 {{ pr.peer_name }} <small style="color:var(--muted)">({{ pr.peer_source }})</small>
+      {% if pr.matched_user_id and pr.matched_user_id != g.user.user_id %}
+        <a href="{{ url_for('friends_hub', q=pr.peer_name) }}" style="font-size:11px">Add / View</a>
+      {% endif %}
+    </span>
+    {% endfor %}
+  </div>
+  {% endif %}
+</div>
+
+<div class="card tablewrap"><h2>Play sessions</h2>
+<table><thead><tr><th>#</th><th>Player</th><th>Date</th><th class="num">Length</th><th>Rig</th><th class="num">Avg FPS</th><th>CPU</th><th>GPU</th><th class="num">Peak VRAM</th><th>Driver</th><th>Game ver.</th><th>Preset</th><th></th></tr></thead><tbody>
+{% for s in sessions %}<tr>
+  <td>{{ s.session_num }}</td><td>{{ s.player_name or '–' }}</td><td>{{ s.start_time.strftime('%b %d, %Y %H:%M') }}</td><td class="num">{{ s.minutes }} min</td><td>{{ s.rig_name }}</td>
+  <td class="num">{{ '%.1f'|format(s.avg_fps) }}</td>
+  <td><div class="meter cpu"><div class="progress"><span style="width:{{ s.avg_cpu }}%"></span></div>{{ '%.0f'|format(s.avg_cpu) }}%</div></td>
+  <td><div class="meter"><div class="progress"><span style="width:{{ s.avg_gpu }}%"></span></div>{{ '%.0f'|format(s.avg_gpu) }}%</div></td>
+  <td class="num">{{ '{:,}'.format(s.peak_vram) }} MB</td><td>{{ s.driver_version }}</td><td>{{ s.game_version }}</td><td>{{ s.graphics_preset }}</td>
+  <td><form method="post" action="{{ url_for('session_delete', entry_id=e.entry_id, num=s.session_num) }}" data-confirm="Delete session #{{ s.session_num }}?"><button class="btn sm danger">Delete</button></form></td>
+</tr>{% else %}<tr><td colspan="13" class="empty">{% if e.platform_type=='PC' %}No sessions yet.{% else %}Performance sessions are only tracked for PC games.{% endif %}</td></tr>{% endfor %}
+</tbody></table></div>
+
+<dialog id="addStatDlg"><form method="post" action="{{ url_for('stats_add') }}">
+  <input type="hidden" name="entry_id" value="{{ e.entry_id }}">
+  <h2>Log stat for {{ e.title }}</h2>
+  <div class="formgrid">
+    <div class="field"><label>Player name</label><input name="player_name" value="{{ identities[0].player_name if identities else '' }}" placeholder="e.g. Matheny12" maxlength="100"></div>
+    <div class="field"><label>Stat name *</label><input name="stat_label" required placeholder="e.g. Kills, Wave, Score, Rank" maxlength="120"></div>
+    <div class="field"><label>Value *</label><input name="stat_value" required placeholder="e.g. 25, Gold III" maxlength="255"></div>
+    <div class="field"><label>Unit</label><input name="stat_unit" placeholder="optional" maxlength="30"></div>
+    <div class="field"><label>Category</label><select name="category">
+      <option>Gameplay</option><option>Combat</option><option>World</option><option>Progression</option><option>Performance</option><option>Custom</option>
+    </select></div>
+  </div>
+  <div class="foot"><button type="button" class="btn ghost" data-close>Cancel</button><button class="btn primary">Save stat</button></div>
+</form></dialog>
+
+<dialog id="tagPeerDlg"><form method="post" action="{{ url_for('friends_peer_add') }}">
+  <input type="hidden" name="entry_id" value="{{ e.entry_id }}">
+  <h2>Tag someone you played {{ e.title }} with</h2>
+  <div class="formgrid">
+    <div class="field"><label>Teammate username *</label><input name="peer_name" required maxlength="100" placeholder="e.g. Teammate99"></div>
+    <div class="field"><label>Source / Lobby</label><input name="peer_source" value="Multiplayer Session" maxlength="60"></div>
+  </div>
+  <div class="foot"><button type="button" class="btn ghost" data-close>Cancel</button><button class="btn primary">Save</button></div>
+</form></dialog>
+{% endblock %}

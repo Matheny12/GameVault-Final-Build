@@ -1,0 +1,1724 @@
+#!/usr/bin/env python3
+"""GameVault Cross-Platform Desktop Companion & Live Telemetry Agent.
+
+Runs natively on macOS, Linux (Ubuntu/Debian/Fedora/Arch/SteamOS), and Chromebook
+(ChromeOS Crostini Linux), using only Python 3's standard library. Automatically
+detects hardware specs, installed games, running games, CPU/GPU/VRAM/memory usage,
+records sessions directly to GameVault's cloud API even when the browser is closed,
+queues offline sessions locally, and renders a dark-mode Tkinter Desktop Companion
+showing live play across ALL your connected devices.
+"""
+from datetime import datetime
+import argparse
+import glob
+import hashlib
+import http.server
+import json
+import os
+import platform
+import queue
+import re
+import secrets
+import shutil
+import signal
+import socket
+import sqlite3
+import ssl
+import subprocess
+import sys
+import threading
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+import webbrowser
+
+try:
+    import fcntl
+except ImportError:
+    fcntl = None
+
+try:
+    import tkinter as tk
+    from tkinter import ttk
+    HAS_TK = True
+except Exception:
+    tk = None
+    ttk = None
+    HAS_TK = False
+
+
+DEFAULT_SERVER_URL = "https://gamevault-tyler-tejas.vercel.app"
+APP_VERSION = "2.1.0"
+ALLOWED_RES = ("720p", "1080p", "1440p", "4K")
+
+_MOJIBAKE_RUN_RE = re.compile(r"[^\x00-\x7F]+")
+_ZERO_WIDTH_RE = re.compile(r"[\u200b\u200c\u200d\ufeff]+")
+_TRADEMARK_GLYPH_RE = re.compile(
+    r"[ \t]*[\u00ae\u2122\u2120]+|[ \t]*[\(\[]\s*(?:TM|R|SM|tm)\s*[\)\]]"
+)
+_CP1252_EXTRA_REVERSE = {
+    "\u0081": 0x81,
+    "\u008d": 0x8D,
+    "\u008f": 0x8F,
+    "\u0090": 0x90,
+    "\u009d": 0x9D,
+}
+
+
+def _char_to_cp1252_byte(ch):
+    code = ord(ch)
+    if code < 128:
+        return code
+    if ch in _CP1252_EXTRA_REVERSE:
+        return _CP1252_EXTRA_REVERSE[ch]
+    try:
+        b = ch.encode("cp1252")
+        if len(b) == 1:
+            return b[0]
+    except UnicodeEncodeError:
+        pass
+    if 0x80 <= code <= 0xFF:
+        return code
+    return None
+
+
+def _decode_mojibake_run(run):
+    """Repair contiguous UTF-8 bytes misdecoded as cp1252/latin1 while preserving genuine Unicode."""
+    segments = []
+    cur_bytes = bytearray()
+    cur_orig = []
+
+    def flush_bytes():
+        nonlocal cur_bytes, cur_orig
+        if not cur_bytes:
+            return
+        raw = bytes(cur_bytes)
+        n = len(raw)
+        i = 0
+        while i < n:
+            b0 = raw[i]
+            seq_len = 0
+            if 0xC2 <= b0 <= 0xDF and i + 1 < n and 0x80 <= raw[i + 1] <= 0xBF:
+                seq_len = 2
+            elif 0xE0 <= b0 <= 0xEF and i + 2 < n and 0x80 <= raw[i + 1] <= 0xBF and 0x80 <= raw[i + 2] <= 0xBF:
+                seq_len = 3
+            elif 0xF0 <= b0 <= 0xF4 and i + 3 < n and all(0x80 <= raw[i + k] <= 0xBF for k in (1, 2, 3)):
+                seq_len = 4
+            if seq_len:
+                try:
+                    decoded = raw[i:i + seq_len].decode("utf-8", "strict")
+                    if decoded and "\ufffd" not in decoded and not any(
+                        ord(c) < 32 or (0x7F <= ord(c) <= 0x9F) for c in decoded
+                    ):
+                        segments.append(decoded)
+                        i += seq_len
+                        continue
+                except UnicodeDecodeError:
+                    pass
+            segments.append(cur_orig[i])
+            i += 1
+        cur_bytes = bytearray()
+        cur_orig = []
+
+    for ch in run:
+        b = _char_to_cp1252_byte(ch)
+        if b is None:
+            flush_bytes()
+            segments.append(ch)
+        else:
+            cur_bytes.append(b)
+            cur_orig.append(ch)
+    flush_bytes()
+    return "".join(segments)
+
+
+def fix_mojibake(text):
+    """Repair single- or double-encoded UTF-8-as-Windows-1252/Latin-1 strings."""
+    if text is None:
+        return ""
+    s = str(text)
+    if not s or all(ord(c) < 128 for c in s):
+        return s
+    for _ in range(3):
+        updated = _MOJIBAKE_RUN_RE.sub(lambda m: _decode_mojibake_run(m.group(0)), s)
+        if updated == s:
+            break
+        s = updated
+    return s
+
+
+def clean_game_title(raw, default=""):
+    """Normalize a game title: repair mojibake, strip trademark clutter, and collapse spaces."""
+    if raw is None:
+        return default
+    s = fix_mojibake(raw)
+    s = _ZERO_WIDTH_RE.sub("", s).replace("\u00a0", " ")
+    s = _TRADEMARK_GLYPH_RE.sub("", s)
+    s = re.sub(r"\s+", " ", s).strip()
+    return s or default
+
+EXCLUDED_NAMES = {
+    "python", "python3", "bash", "sh", "zsh", "fish", "dash", "tmux", "screen",
+    "systemd", "dbus-daemon", "pipewire", "wireplumber", "pulseaudio", "xorg", "xwayland",
+    "wayland", "gnome-shell", "kwin_wayland", "kwin_x11", "plasmashell", "sway",
+    "chrome", "chromium", "google-chrome", "brave", "firefox", "safari", "msedge",
+    "code", "cursor", "antigravity", "terminal", "gnome-terminal", "konsole", "kitty",
+    "alacritty", "wezterm", "iterm2", "finder", "dock", "windowserver", "loginwindow",
+    "steam", "steamwebhelper", "steamservice", "gamescope", "reaper", "pressure-vessel",
+    "wineserver", "wine-preloader", "wine64-preloader", "heroic", "lutris", "discord",
+    "spotify", "slack", "obs", "eoshost", "beservice", "easyanticheat", "upc",
+}
+
+
+def data_dir():
+    sys_name = platform.system()
+    if sys_name == "Darwin":
+        base = os.path.expanduser("~/Library/Application Support/GameVault")
+    elif sys_name == "Windows":
+        base = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~"), "GameVault")
+    else:
+        xdg = os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share")
+        base = os.path.join(xdg, "gamevault")
+    os.makedirs(base, exist_ok=True)
+    return base
+
+
+def detect_os_kind():
+    sys_name = platform.system()
+    if sys_name == "Darwin":
+        return "macOS"
+    if sys_name == "Windows":
+        return "Windows"
+    rel = platform.release().lower()
+    if (
+        os.path.exists("/dev/.cros_milestone")
+        or os.path.exists("/usr/bin/garcon")
+        or (bool(re.search(r"(^|[-._])cros($|[-._])", rel)) and "microsoft" not in rel)
+        or os.environ.get("SOMMELIER_VERSION")
+    ):
+        return "Chromebook"
+    return "Linux"
+
+
+def _run(cmd, timeout=3.0):
+    try:
+        out = subprocess.check_output(cmd, stderr=subprocess.DEVNULL, timeout=timeout)
+        return out.decode("utf-8", errors="replace").strip()
+    except Exception:
+        return ""
+
+
+def _parse_standard_resolutions(width, height):
+    res = []
+    if width >= 1280 and height >= 720:
+        res.append("720p")
+    if width >= 1920 and height >= 1080:
+        res.append("1080p")
+    if width >= 2560 and height >= 1440:
+        res.append("1440p")
+    if width >= 3840 and height >= 2160:
+        res.append("4K")
+    return res or ["1080p"]
+
+
+def get_computer_specs():
+    os_kind = detect_os_kind()
+    host = (socket.gethostname() or platform.node() or os_kind).split(".")[0]
+    cpu_model = "Unknown CPU"
+    gpu_model = "Integrated / System GPU"
+    driver_ver = platform.release()[:30] or os_kind
+    ram_gb = 8
+    max_w, max_h = 1920, 1080
+    model_hint = os_kind
+
+    if os_kind == "macOS":
+        cpu_model = _run(["sysctl", "-n", "machdep.cpu.brand_string"]) or cpu_model
+        mem_bytes = _run(["sysctl", "-n", "hw.memsize"])
+        if mem_bytes.isdigit():
+            ram_gb = max(1, round(int(mem_bytes) / (1024 ** 3)))
+        mac_ver = _run(["sw_vers", "-productVersion"])
+        if mac_ver:
+            driver_ver = f"macOS {mac_ver}"[:30]
+        hw_info = _run(["system_profiler", "SPHardwareDataType"], timeout=5.0)
+        for line in hw_info.splitlines():
+            if "Model Name:" in line:
+                model_hint = line.split(":", 1)[1].strip()
+            elif "Chip:" in line and cpu_model == "Unknown CPU":
+                cpu_model = line.split(":", 1)[1].strip()
+        disp_info = _run(["system_profiler", "SPDisplaysDataType"], timeout=5.0)
+        for line in disp_info.splitlines():
+            if "Chipset Model:" in line:
+                gpu_model = line.split(":", 1)[1].strip()
+            elif "Resolution:" in line:
+                m = re.search(r"(\d{3,5})\s*x\s*(\d{3,5})", line)
+                if m:
+                    max_w = max(max_w, int(m.group(1)))
+                    max_h = max(max_h, int(m.group(2)))
+    else:
+        # Linux / SteamOS / ChromeOS Crostini
+        try:
+            with open("/proc/cpuinfo", "r", encoding="utf-8", errors="replace") as f:
+                txt = f.read()
+            m = re.search(r"^(?:model name|Hardware|Processor)\s*:\s*(.+)$", txt, re.M)
+            if m:
+                cpu_model = m.group(1).strip()[:100]
+        except OSError:
+            cpu_model = platform.processor() or cpu_model
+
+        try:
+            with open("/proc/meminfo", "r", encoding="utf-8", errors="replace") as f:
+                for line in f:
+                    if line.startswith("MemTotal:"):
+                        kb = int(re.findall(r"\d+", line)[0])
+                        ram_gb = max(1, round(kb / (1024 * 1024)))
+                        break
+        except Exception:
+            pass
+
+        if os_kind == "Chromebook":
+            model_hint = "Chromebook"
+            ver = _run(["cat", "/etc/debian_version"])
+            driver_ver = f"ChromeOS Linux {ver}".strip()[:30]
+        else:
+            try:
+                with open("/sys/class/dmi/id/product_name", "r", encoding="utf-8") as f:
+                    pn = f.read().strip()
+                if pn:
+                    model_hint = pn[:30]
+            except OSError:
+                if os.path.exists("/etc/os-release"):
+                    with open("/etc/os-release", "r", encoding="utf-8", errors="replace") as f:
+                        m = re.search(r'^NAME="?([^"\n]+)"?', f.read(), re.M)
+                        if m:
+                            model_hint = m.group(1).strip()[:25]
+
+        nvidia_name = _run(["nvidia-smi", "--query-gpu=name,driver_version", "--format=csv,noheader,nounits"])
+        if nvidia_name and "," in nvidia_name:
+            parts = [x.strip() for x in nvidia_name.splitlines()[0].split(",", 1)]
+            gpu_model = parts[0][:100] or gpu_model
+            if len(parts) > 1 and parts[1]:
+                driver_ver = parts[1][:30]
+        else:
+            lspci_out = _run(["lspci"])
+            for line in lspci_out.splitlines():
+                if any(k in line for k in ("VGA compatible controller", "3D controller", "Display controller")):
+                    gpu_model = line.split(":", 2)[-1].strip()[:100]
+                    break
+            if gpu_model == "Integrated / System GPU" and os_kind == "Chromebook":
+                gpu_model = "Chromebook Virtio/Integrated GPU"
+
+        xr = _run(["xrandr", "--current"], timeout=2.0)
+        for m in re.finditer(r"(\d{3,5})x(\d{3,5})\s+\d+\.\d+\*", xr):
+            max_w = max(max_w, int(m.group(1)))
+            max_h = max(max_h, int(m.group(2)))
+
+    rig_name = f"{host} ({model_hint})"
+    if len(rig_name) > 60:
+        rig_name = rig_name[:60].strip()
+
+    return {
+        "rig_name": rig_name,
+        "cpu_model": cpu_model[:100] or "Unknown CPU",
+        "gpu_model": gpu_model[:100] or "Unknown GPU",
+        "driver_version": driver_ver[:30] or os_kind,
+        "ram_gb": int(max(1, min(2048, ram_gb))),
+        "resolutions": _parse_standard_resolutions(max_w, max_h),
+    }
+
+
+def _parse_acf(path):
+    try:
+        with open(path, "r", encoding="utf-8", errors="replace") as f:
+            txt = f.read()
+        appid = re.search(r'"appid"\s+"(\d+)"', txt)
+        name = re.search(r'"name"\s+"([^"]+)"', txt)
+        inst = re.search(r'"installdir"\s+"([^"]+)"', txt)
+        if name:
+            cleaned = clean_game_title(name.group(1))[:150]
+            if cleaned:
+                return {
+                    "steam_appid": appid.group(1) if appid else "",
+                    "title": cleaned,
+                    "installdir": inst.group(1).strip() if inst else "",
+                }
+    except OSError:
+        pass
+    return None
+
+
+def get_installed_games():
+    games = []
+    seen = set()
+    os_kind = detect_os_kind()
+
+    def add_game(title, storefront, developer="", genre="Action", exe="", install_dir="", version="unknown", steam_appid=""):
+        clean = clean_game_title(title)
+        if not clean:
+            return
+        if any(skip in clean.lower() for skip in ("steamworks common redist", "proton ", "steam linux runtime")):
+            return
+        storefront_clean = re.sub(r"\s+", " ", fix_mojibake(storefront or "Direct")).strip() or "Direct"
+        dev_clean = re.sub(r"\s+", " ", fix_mojibake(developer or storefront_clean)).strip()
+        genre_clean = re.sub(r"\s+", " ", fix_mojibake(genre or "Action")).strip()
+        k = f"{clean.lower()}|{storefront_clean.lower()}"
+        if k in seen:
+            return
+        seen.add(k)
+        games.append({
+            "title": clean[:150],
+            "storefront": storefront_clean[:50],
+            "developer": dev_clean[:100],
+            "genre": genre_clean[:40],
+            "exe": exe[:100],
+            "install_dir": install_dir,
+            "game_version": (version or "unknown")[:30],
+            "steam_appid": steam_appid,
+        })
+
+    # 1. Steam library manifests (macOS, Linux, SteamOS, Chromebook)
+    steam_roots = [
+        os.path.expanduser("~/Library/Application Support/Steam"),
+        os.path.expanduser("~/.local/share/Steam"),
+        os.path.expanduser("~/.steam/steam"),
+        os.path.expanduser("~/.var/app/com.valvesoftware.Steam/data/Steam"),
+    ]
+    for root in steam_roots:
+        sa = os.path.join(root, "steamapps")
+        if not os.path.isdir(sa):
+            continue
+        libs = [sa]
+        vdf = os.path.join(sa, "libraryfolders.vdf")
+        if os.path.isfile(vdf):
+            try:
+                with open(vdf, "r", encoding="utf-8", errors="replace") as f:
+                    for pm in re.finditer(r'"path"\s+"([^"]+)"', f.read()):
+                        p = os.path.join(pm.group(1).replace("\\\\", "/"), "steamapps")
+                        if os.path.isdir(p) and p not in libs:
+                            libs.append(p)
+            except OSError:
+                pass
+        for lib in libs:
+            for acf in glob.glob(os.path.join(lib, "appmanifest_*.acf")):
+                meta = _parse_acf(acf)
+                if meta:
+                    idir = os.path.join(lib, "common", meta["installdir"]) if meta["installdir"] else ""
+                    add_game(meta["title"], "Steam", "Steam", "Action", meta["installdir"], idir, steam_appid=meta["steam_appid"])
+
+    # 2. Minecraft Java Edition
+    for mc_dir in (os.path.expanduser("~/Library/Application Support/minecraft"), os.path.expanduser("~/.minecraft")):
+        if os.path.isdir(mc_dir):
+            add_game("Minecraft: Java Edition", "Minecraft Launcher", "Mojang Studios", "Adventure", "java", mc_dir)
+            break
+
+    # 3. Heroic / Epic / GOG on Linux/macOS
+    for hc in glob.glob(os.path.expanduser("~/.config/heroic/store_cache/legendary_library.json")) + glob.glob(os.path.expanduser("~/Library/Application Support/heroic/store_cache/legendary_library.json")):
+        try:
+            with open(hc, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            for item in (data.get("library") or data if isinstance(data, list) else []):
+                if isinstance(item, dict) and item.get("is_installed"):
+                    add_game(item.get("title"), "Epic Games", item.get("developer") or "Epic Games", "Action", "", (item.get("install") or {}).get("install_path") or "")
+        except Exception:
+            pass
+
+    # 4. macOS native game apps in /Applications
+    if os_kind == "macOS":
+        for app_path in glob.glob("/Applications/*.app") + glob.glob(os.path.expanduser("~/Applications/*.app")):
+            bname = os.path.basename(app_path)[:-4]
+            low = bname.lower()
+            if any(g in low for g in ("minecraft", "roblox", "balatro", "stardew", "terraria", "factorio", "hades", "celeste", "hollow knight", "league of legends")):
+                add_game(bname, "macOS App", bname, "Indie", bname + ".app", app_path)
+
+    return games
+
+
+def get_player_identities():
+    ids = []
+    seen = set()
+    for mc_dir in (os.path.expanduser("~/Library/Application Support/minecraft"), os.path.expanduser("~/.minecraft")):
+        acc_file = os.path.join(mc_dir, "launcher_accounts.json")
+        if os.path.isfile(acc_file):
+            try:
+                with open(acc_file, "r", encoding="utf-8") as f:
+                    data = json.load(f)
+                for acc in (data.get("accounts") or {}).values():
+                    prof = acc.get("minecraftProfile") or {}
+                    name = (prof.get("name") or "").strip()
+                    if name and ("mc", name.lower()) not in seen:
+                        seen.add(("mc", name.lower()))
+                        ids.append({"platform_name": "Minecraft Launcher", "player_name": name, "external_id": prof.get("id"), "source": "auto"})
+            except Exception:
+                pass
+    return ids
+
+
+class TelemetrySampler:
+    """Cross-platform CPU, GPU (where exposed), and memory/VRAM usage sampler."""
+
+    def __init__(self):
+        self.os_kind = detect_os_kind()
+        self._prev_cpu = None
+        self.ncpu = os.cpu_count() or 1
+        self.has_nvidia = bool(_run(["which", "nvidia-smi"]))
+        self.amd_busy_paths = sorted(glob.glob("/sys/class/drm/card*/device/gpu_busy_percent"))
+        self.amd_vram_paths = sorted(glob.glob("/sys/class/drm/card*/device/mem_info_vram_used"))
+
+    def sample(self):
+        cpu_pct = 0.0
+        gpu_pct = 0.0
+        vram_mb = 0
+        if self.os_kind in ("Linux", "Chromebook"):
+            try:
+                with open("/proc/stat", "r", encoding="utf-8") as f:
+                    fields = [int(x) for x in f.readline().split()[1:8]]
+                idle = fields[3] + fields[4]
+                total = sum(fields)
+                if self._prev_cpu is not None:
+                    dt = total - self._prev_cpu[1]
+                    di = idle - self._prev_cpu[0]
+                    if dt > 0:
+                        cpu_pct = max(0.0, min(100.0, 100.0 * (dt - di) / dt))
+                self._prev_cpu = (idle, total)
+            except Exception:
+                pass
+            if self.has_nvidia:
+                out = _run(["nvidia-smi", "--query-gpu=utilization.gpu,memory.used", "--format=csv,noheader,nounits"])
+                if out and "," in out:
+                    parts = [x.strip() for x in out.splitlines()[0].split(",", 1)]
+                    try:
+                        gpu_pct = float(parts[0])
+                        vram_mb = int(float(parts[1]))
+                    except ValueError:
+                        pass
+            elif self.amd_busy_paths:
+                try:
+                    with open(self.amd_busy_paths[0], "r", encoding="utf-8") as f:
+                        gpu_pct = max(0.0, min(100.0, float(f.read().strip())))
+                except Exception:
+                    pass
+                if self.amd_vram_paths:
+                    try:
+                        with open(self.amd_vram_paths[0], "r", encoding="utf-8") as f:
+                            vram_mb = int(int(f.read().strip()) / (1024 * 1024))
+                    except Exception:
+                        pass
+        else:
+            out = _run(["ps", "-A", "-o", "%cpu"])
+            if out:
+                vals = []
+                for ln in out.splitlines()[1:]:
+                    try:
+                        vals.append(float(ln.strip()))
+                    except ValueError:
+                        pass
+                cpu_pct = max(0.0, min(100.0, sum(vals) / max(1, self.ncpu)))
+        return {
+            "cpu": round(cpu_pct, 1),
+            "gpu": round(gpu_pct, 1),
+            "vram_mb": int(vram_mb),
+            "perf_counters": True,
+            "vram_counters": bool(self.has_nvidia or self.amd_vram_paths),
+            "etw_fps": False,
+        }
+
+
+def _list_processes():
+    """Return list of {'pid', 'name', 'cmd', 'rss_mb'} dicts across macOS/Linux/ChromeOS."""
+    procs = []
+    if platform.system() in ("Linux",):
+        for pdir in glob.glob("/proc/[0-9]*"):
+            try:
+                pid = int(os.path.basename(pdir))
+                if pid <= 2:
+                    continue
+                with open(os.path.join(pdir, "comm"), "r", encoding="utf-8", errors="replace") as f:
+                    name = f.read().strip()
+                with open(os.path.join(pdir, "cmdline"), "rb") as f:
+                    cmd = f.read().replace(b"\x00", b" ").decode("utf-8", errors="replace").strip()
+                rss_mb = 0
+                with open(os.path.join(pdir, "statm"), "r", encoding="utf-8") as f:
+                    parts = f.read().split()
+                    if len(parts) >= 2:
+                        rss_mb = int(int(parts[1]) * 4096 / (1024 * 1024))
+                procs.append({"pid": pid, "name": name, "cmd": cmd, "rss_mb": rss_mb})
+            except Exception:
+                continue
+    else:
+        out = _run(["ps", "-axo", "pid=,rss=,comm=,args="])
+        for ln in out.splitlines():
+            m = re.match(r"^\s*(\d+)\s+(\d+)\s+(\S+)\s*(.*)$", ln)
+            if m:
+                procs.append({
+                    "pid": int(m.group(1)),
+                    "rss_mb": max(0, round(int(m.group(2)) / 1024)),
+                    "name": os.path.basename(m.group(3)),
+                    "cmd": m.group(4).strip(),
+                })
+    return procs
+
+
+def detect_active_game(installed_games, custom_rules, known_games):
+    procs = _list_processes()
+    my_pid = os.getpid()
+
+    def valid(p):
+        if p["pid"] == my_pid:
+            return False
+        low = (p["name"] or "").lower()
+        if low in EXCLUDED_NAMES:
+            return False
+        if "desktop_companion.py" in (p["cmd"] or ""):
+            return False
+        return True
+
+    candidates = [p for p in procs if valid(p)]
+
+    # 1. Custom Rules
+    for rule in custom_rules or []:
+        exe = os.path.splitext((rule.get("exe") or "").lower())[0]
+        wmatch = (rule.get("window_match") or "").lower()
+        for p in candidates:
+            if exe and (p["name"].lower() == exe or exe in p["cmd"].lower()):
+                if wmatch and wmatch not in p["cmd"].lower():
+                    continue
+                return {
+                    "pid": p["pid"],
+                    "process_name": p["name"],
+                    "rss_mb": p["rss_mb"],
+                    "game": {
+                        "title": clean_game_title(rule.get("title") or p["name"], default=p["name"])[:150],
+                        "storefront": fix_mojibake(rule.get("storefront") or "Direct").strip()[:50],
+                        "developer": fix_mojibake(rule.get("developer") or "Unknown").strip()[:100],
+                        "genre": fix_mojibake(rule.get("genre") or "Action").strip()[:40],
+                    },
+                    "game_version": "unknown",
+                    "graphics_preset": rule.get("graphics_preset") or "Custom",
+                }
+
+    # 2. Installed games (Steam install dirs, macOS .app bundles, Minecraft)
+    for p in candidates:
+        cmd_low = p["cmd"].lower()
+        if p["name"].lower() in ("java", "javaw") and any(k in cmd_low for k in (".minecraft", "net.minecraft", "prismlauncher", "modrinth")):
+            ver = "unknown"
+            vm = re.search(r"--version\s+([^\s]+)", p["cmd"])
+            if vm:
+                ver = vm.group(1)[:30]
+            return {
+                "pid": p["pid"],
+                "process_name": p["name"],
+                "rss_mb": p["rss_mb"],
+                "game": {"title": "Minecraft: Java Edition", "storefront": "Minecraft Launcher", "developer": "Mojang Studios", "genre": "Adventure"},
+                "game_version": ver,
+                "graphics_preset": "Custom",
+            }
+        for ig in installed_games or []:
+            idir = (ig.get("install_dir") or "").lower()
+            if idir and len(idir) >= 6 and idir in cmd_low and not any(x in cmd_low for x in ("crash", "redist", "setup", "updater", "helper", "launcher")):
+                return {
+                    "pid": p["pid"],
+                    "process_name": p["name"],
+                    "rss_mb": p["rss_mb"],
+                    "game": {
+                        "title": clean_game_title(ig.get("title"), default=p["name"])[:150],
+                        "storefront": ig.get("storefront") or "PC",
+                        "developer": ig.get("developer") or "Unknown",
+                        "genre": ig.get("genre") or "Action",
+                    },
+                    "game_version": ig.get("game_version") or "unknown",
+                    "graphics_preset": "Custom",
+                }
+
+    # 3. Known catalog titles matching process / cmdline
+    for p in candidates:
+        comb = (p["name"] + " " + p["cmd"]).lower()
+        for kg in known_games or []:
+            kt = clean_game_title(kg.get("title")).lower()
+            if len(kt) >= 5 and kt in comb and "python" not in p["name"].lower():
+                return {
+                    "pid": p["pid"],
+                    "process_name": p["name"],
+                    "rss_mb": p["rss_mb"],
+                    "game": {"title": clean_game_title(kg.get("title"), default=p["name"])[:150], "storefront": "Direct", "developer": "Unknown", "genre": "Action"},
+                    "game_version": "unknown",
+                    "graphics_preset": "Custom",
+                }
+    return None
+
+
+class ApiClient:
+    def __init__(self, server_url, agent_key):
+        self.server_url = server_url.rstrip("/")
+        self.agent_key = agent_key.strip()
+        self.last_ok = False
+
+    def request(self, method, path, body=None, timeout=15):
+        url = self.server_url + path
+        headers = {"User-Agent": f"GameVaultCompanion/{APP_VERSION} ({detect_os_kind()})"}
+        if self.agent_key:
+            headers["X-GV-Agent-Key"] = self.agent_key
+        data = None
+        if body is not None:
+            data = json.dumps(body).encode("utf-8")
+            headers["Content-Type"] = "application/json; charset=utf-8"
+        req = urllib.request.Request(url, data=data, headers=headers, method=method)
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                self.last_ok = True
+                return json.loads(resp.read().decode("utf-8"))
+        except Exception:
+            self.last_ok = False
+            return None
+
+    def download_bytes(self, path_or_url, timeout=30):
+        url = path_or_url if path_or_url.startswith("http") else (self.server_url + path_or_url)
+        headers = {"User-Agent": f"GameVaultCompanion/{APP_VERSION} ({detect_os_kind()})"}
+        if self.agent_key:
+            headers["X-GV-Agent-Key"] = self.agent_key
+        req = urllib.request.Request(url, headers=headers, method="GET")
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                return resp.read()
+        except Exception:
+            return None
+
+
+def _file_sha256(path):
+    try:
+        h = hashlib.sha256()
+        with open(path, "rb") as f:
+            while True:
+                chunk = f.read(65536)
+                if not chunk:
+                    break
+                h.update(chunk)
+        return h.hexdigest()
+    except OSError:
+        return ""
+
+
+class CompanionAgent:
+    def __init__(self, server_url, agent_key, user_name, show_ui=True, viewer_only=False):
+        self.base_dir = data_dir()
+        self.os_kind = detect_os_kind()
+        self.api = ApiClient(server_url, agent_key)
+        self.user_name = user_name or "Player"
+        self.show_ui = show_ui
+        self.viewer_only = viewer_only
+        self.pending_file = os.path.join(self.base_dir, "pending_sessions.jsonl")
+        self.cache_file = os.path.join(self.base_dir, "overview_cache.json")
+        self.show_flag = os.path.join(self.base_dir, "show_ui.flag")
+
+        self.specs = get_computer_specs()
+        self.installed_games = get_installed_games()
+        self.identities = get_player_identities()
+        self.sampler = TelemetrySampler()
+
+        self.custom_rules = []
+        self.known_games = []
+        self.cached_overview = self._load_cache()
+        self.current_session = None
+        self.last_overview_at = 0.0
+        self.last_config_at = 0.0
+        self.last_scan_at = 0.0
+        self.last_idle_at = 0.0
+        self.last_update_attempt = 0.0
+        self.last_scan_id = 0
+        self.local_sha256 = _file_sha256(os.path.abspath(__file__))
+        self.pending_restart_exec = None
+        self.ui_visible = bool(show_ui)
+
+        self.lock = threading.Lock()
+        self.snapshot = {}
+        self.cmd_q = queue.Queue()
+        self.stop_event = threading.Event()
+
+    def _load_cache(self):
+        if os.path.isfile(self.cache_file):
+            try:
+                with open(self.cache_file, "r", encoding="utf-8") as f:
+                    return json.load(f)
+            except Exception:
+                pass
+        return None
+
+    def pending_count(self):
+        if not os.path.isfile(self.pending_file):
+            return 0
+        try:
+            with open(self.pending_file, "r", encoding="utf-8") as f:
+                return sum(1 for ln in f if ln.strip())
+        except OSError:
+            return 0
+
+    def queue_offline(self, payload):
+        try:
+            with open(self.pending_file, "a", encoding="utf-8") as f:
+                f.write(json.dumps(payload) + "\n")
+        except OSError:
+            pass
+
+    def flush_offline(self):
+        if not os.path.isfile(self.pending_file):
+            return
+        try:
+            with open(self.pending_file, "r", encoding="utf-8") as f:
+                lines = [ln.strip() for ln in f if ln.strip()]
+        except OSError:
+            return
+        if not lines:
+            return
+        rem = []
+        for ln in lines:
+            try:
+                obj = json.loads(ln)
+                res = self.api.request("POST", "/api/agent/session", obj)
+                if not (res and res.get("ok")):
+                    rem.append(ln)
+            except Exception:
+                rem.append(ln)
+        if not rem:
+            try:
+                os.remove(self.pending_file)
+            except OSError:
+                pass
+        else:
+            try:
+                with open(self.pending_file, "w", encoding="utf-8") as f:
+                    for ln in rem:
+                        f.write(ln + "\n")
+            except OSError:
+                pass
+
+    def sync_rig_and_games(self, scan_id=None):
+        self.specs = get_computer_specs()
+        self.installed_games = get_installed_games()
+        self.identities = get_player_identities()
+        snap = self.sampler.sample()
+        self.api.request("POST", "/api/agent/register-rig", {
+            "rig_name": self.specs["rig_name"],
+            "specs": self.specs,
+            "readiness": {
+                "perf_counters": snap["perf_counters"],
+                "vram_counters": snap["vram_counters"],
+                "etw_fps": snap["etw_fps"],
+            },
+            "player_identities": self.identities,
+        })
+        body = {
+            "rig_name": self.specs["rig_name"],
+            "games": self.installed_games,
+            "player_identities": self.identities,
+        }
+        if scan_id is not None:
+            body["scan_id"] = scan_id
+        self.api.request("POST", "/api/agent/installed-games", body)
+        self.last_scan_at = time.time()
+
+    def try_self_update(self, cu):
+        if not isinstance(cu, dict) or self.viewer_only or self.current_session:
+            return False
+        remote_sha = (cu.get("companion_py_sha256") or "").strip().lower()
+        remote_url = (cu.get("companion_py_url") or "/api/agent/companion.py").strip()
+        if not remote_sha or not self.local_sha256 or remote_sha == self.local_sha256.lower():
+            return False
+        now = time.time()
+        if (now - self.last_update_attempt) < 300.0:
+            return False
+        self.last_update_attempt = now
+
+        data = self.api.download_bytes(remote_url)
+        if not data or hashlib.sha256(data).hexdigest().lower() != remote_sha:
+            return False
+        try:
+            compile(data.decode("utf-8"), "desktop_companion.py", "exec")
+        except Exception:
+            return False
+
+        self_path = os.path.abspath(__file__)
+        user_comp = os.path.join(self.base_dir, "desktop_companion.py")
+        target_path = None
+        for cand in (self_path, user_comp):
+            tmp = cand + ".update.tmp"
+            try:
+                os.makedirs(os.path.dirname(cand), exist_ok=True)
+                with open(tmp, "wb") as f:
+                    f.write(data)
+                os.chmod(tmp, 0o755)
+                os.replace(tmp, cand)
+                target_path = cand
+                break
+            except OSError:
+                try:
+                    if os.path.isfile(tmp):
+                        os.remove(tmp)
+                except OSError:
+                    pass
+        if not target_path:
+            return False
+
+        py_bin = sys.executable or shutil.which("python3") or "python3"
+        next_args = ["--wait-pid", str(os.getpid())]
+        next_args.append("--show-ui" if self.ui_visible else "--background")
+        if not self.ui_visible:
+            next_args.append("--no-gui")
+        self.pending_restart_exec = [py_bin, target_path] + next_args
+        self.stop_event.set()
+        return True
+
+    def refresh_overview(self, force=False):
+        now = time.time()
+        if force or (now - self.last_overview_at) >= 4.0:
+            ov = self.api.request("GET", "/api/agent/overview")
+            self.last_overview_at = now
+            if ov and ov.get("ok"):
+                self.cached_overview = ov
+                if ov.get("user"):
+                    self.user_name = f"{ov['user'].get('first_name', '')} {ov['user'].get('last_name', '')}".strip() or self.user_name
+                try:
+                    with open(self.cache_file, "w", encoding="utf-8") as f:
+                        json.dump(ov, f)
+                except OSError:
+                    pass
+
+    def flush_session(self, sess):
+        if not sess:
+            return
+        end_dt = datetime.now().replace(microsecond=0)
+        if end_dt <= sess["start_dt"]:
+            end_dt = datetime.fromtimestamp(sess["start_dt"].timestamp() + 1)
+        n = max(1, sess["samples"])
+        payload = {
+            "rig": self.specs,
+            "rig_name": self.specs["rig_name"],
+            "game": sess["game"],
+            "start_time": sess["start_dt"].isoformat(timespec="seconds"),
+            "end_time": end_dt.isoformat(timespec="seconds"),
+            "avg_fps": 0.0,
+            "avg_cpu": round(sess["sum_cpu"] / n, 2),
+            "avg_gpu": round(sess["sum_gpu"] / n, 2),
+            "peak_vram": int(sess["peak_vram"]),
+            "driver_version": self.specs["driver_version"],
+            "game_version": sess["game_version"],
+            "graphics_preset": sess["graphics_preset"],
+            "player_name": sess["player_name"],
+            "session_num": sess.get("session_num"),
+        }
+        res = self.api.request("POST", "/api/agent/session", payload)
+        if res and res.get("ok"):
+            self.refresh_overview(force=True)
+        else:
+            self.queue_offline(payload)
+
+    def _update_snapshot(self, snap):
+        ov = self.cached_overview or {}
+        mon = ov.get("monitor") or {}
+        with self.lock:
+            self.snapshot = {
+                "server_url": self.api.server_url,
+                "os_kind": self.os_kind,
+                "user_name": self.user_name,
+                "rig_name": self.specs["rig_name"],
+                "specs": self.specs,
+                "cloud_online": self.api.last_ok,
+                "pending_count": self.pending_count(),
+                "last_sync": datetime.now().strftime("%H:%M:%S"),
+                "local_snap": snap,
+                "local_session": dict(self.current_session) if self.current_session else None,
+                "overview": ov,
+                "installed": self.installed_games,
+                "monitor": mon,
+            }
+
+    def run_loop(self):
+        if not self.viewer_only:
+            cfg = self.api.request("GET", "/api/agent/config")
+            if cfg and cfg.get("ok"):
+                self.custom_rules = cfg.get("custom_rules") or []
+                self.known_games = cfg.get("known_games") or []
+                if cfg.get("active_user"):
+                    u = cfg["active_user"]
+                    self.user_name = f"{u.get('first_name', '')} {u.get('last_name', '')}".strip() or self.user_name
+                if self.try_self_update(cfg.get("companion_update") or {}):
+                    return
+                self.last_config_at = time.time()
+            self.sync_rig_and_games()
+        self.refresh_overview(force=True)
+
+        while not self.stop_event.is_set():
+            try:
+                while True:
+                    cmd, arg = self.cmd_q.get_nowait()
+                    if cmd == "refresh":
+                        self.refresh_overview(force=True)
+                    elif cmd == "scan" and not self.viewer_only:
+                        self.sync_rig_and_games(self.last_scan_id)
+                        self.refresh_overview(force=True)
+                    elif cmd == "switch_rig":
+                        self.api.request("POST", "/api/agent/select-rig", {"rig_name": arg})
+                        self.refresh_overview(force=True)
+            except queue.Empty:
+                pass
+
+            now = time.time()
+            if not self.viewer_only:
+                if now - self.last_config_at >= 10.0:
+                    cfg = self.api.request("GET", "/api/agent/config")
+                    if cfg and cfg.get("ok"):
+                        self.custom_rules = cfg.get("custom_rules") or []
+                        self.known_games = cfg.get("known_games") or []
+                        self.flush_offline()
+                        if self.try_self_update(cfg.get("companion_update") or {}):
+                            return
+                    self.last_config_at = now
+
+                if now - self.last_scan_at >= 60.0:
+                    self.sync_rig_and_games()
+
+                snap = self.sampler.sample()
+                det = detect_active_game(self.installed_games, self.custom_rules, self.known_games)
+
+                if det and self.current_session and (det["pid"] != self.current_session["pid"] or det["game"]["title"] != self.current_session["game"]["title"]):
+                    self.flush_session(self.current_session)
+                    self.current_session = None
+                if not det and self.current_session:
+                    self.flush_session(self.current_session)
+                    self.current_session = None
+
+                if det:
+                    if not self.current_session:
+                        pname = self.identities[0]["player_name"] if self.identities else self.user_name.split()[0]
+                        self.current_session = {
+                            "pid": det["pid"],
+                            "process_name": det["process_name"],
+                            "game": det["game"],
+                            "game_version": det["game_version"],
+                            "graphics_preset": det["graphics_preset"],
+                            "player_name": pname,
+                            "start_dt": datetime.now().replace(microsecond=0),
+                            "samples": 0,
+                            "live_cpu": 0.0,
+                            "live_gpu": 0.0,
+                            "sum_cpu": 0.0,
+                            "sum_gpu": 0.0,
+                            "peak_vram": 0,
+                            "session_num": None,
+                            "entry_id": None,
+                        }
+                    cs = self.current_session
+                    cs["samples"] += 1
+                    cs["live_cpu"] = snap["cpu"]
+                    cs["live_gpu"] = snap["gpu"]
+                    cs["sum_cpu"] += snap["cpu"]
+                    cs["sum_gpu"] += snap["gpu"]
+                    vram_val = snap["vram_mb"] if snap["vram_mb"] > 0 else det.get("rss_mb", 0)
+                    cs["peak_vram"] = max(cs["peak_vram"], int(vram_val))
+                    elapsed = round(time.time() - cs["start_dt"].timestamp(), 1)
+                    n = max(1, cs["samples"])
+                    end_now = datetime.now().replace(microsecond=0)
+                    if end_now <= cs["start_dt"]:
+                        end_now = datetime.fromtimestamp(cs["start_dt"].timestamp() + 1)
+                    hb = self.api.request("POST", "/api/agent/heartbeat", {
+                        "rig_name": self.specs["rig_name"],
+                        "specs": self.specs,
+                        "readiness": {
+                            "perf_counters": snap["perf_counters"],
+                            "vram_counters": snap["vram_counters"],
+                            "etw_fps": snap["etw_fps"],
+                        },
+                        "active_session": {
+                            "open_now": cs["samples"] == 1,
+                            "pid": cs["pid"],
+                            "process_name": cs["process_name"],
+                            "game": cs["game"],
+                            "game_version": cs["game_version"],
+                            "driver_version": self.specs["driver_version"],
+                            "graphics_preset": cs["graphics_preset"],
+                            "player_name": cs["player_name"],
+                            "start_time": cs["start_dt"].isoformat(timespec="seconds"),
+                            "end_time": end_now.isoformat(timespec="seconds"),
+                            "elapsed_sec": elapsed,
+                            "live_fps": 0.0,
+                            "live_cpu": cs["live_cpu"],
+                            "live_gpu": cs["live_gpu"],
+                            "live_vram": cs["peak_vram"],
+                            "avg_fps": 0.0,
+                            "avg_cpu": round(cs["sum_cpu"] / n, 2),
+                            "avg_gpu": round(cs["sum_gpu"] / n, 2),
+                            "peak_vram": cs["peak_vram"],
+                            "session_num": cs.get("session_num"),
+                            "entry_id": cs.get("entry_id"),
+                        },
+                    })
+                    if hb and hb.get("ok"):
+                        if hb.get("session_num"):
+                            cs["session_num"] = hb["session_num"]
+                        if hb.get("entry_id"):
+                            cs["entry_id"] = hb["entry_id"]
+                        req_scan = int(hb.get("scan_requested_id") or 0)
+                        if req_scan > self.last_scan_id:
+                            self.last_scan_id = req_scan
+                            self.sync_rig_and_games(req_scan)
+                else:
+                    if now - self.last_idle_at >= 2.0:
+                        hb = self.api.request("POST", "/api/agent/heartbeat", {
+                            "rig_name": self.specs["rig_name"],
+                            "specs": self.specs,
+                            "readiness": {
+                                "perf_counters": snap["perf_counters"],
+                                "vram_counters": snap["vram_counters"],
+                                "etw_fps": snap["etw_fps"],
+                            },
+                            "active_session": None,
+                        })
+                        if hb and hb.get("ok"):
+                            req_scan = int(hb.get("scan_requested_id") or 0)
+                            if req_scan > self.last_scan_id:
+                                self.last_scan_id = req_scan
+                                self.sync_rig_and_games(req_scan)
+                        self.last_idle_at = now
+            else:
+                snap = self.sampler.sample()
+
+            self.refresh_overview(force=False)
+            self._update_snapshot(snap)
+            self.stop_event.wait(1.0)
+
+        if self.current_session and not self.viewer_only:
+            self.flush_session(self.current_session)
+
+
+def run_tk_companion(agent):
+    root = tk.Tk()
+    root.title(f"GameVault Desktop Companion ({agent.os_kind})")
+    root.geometry("980x650")
+    root.minsize(740, 500)
+    BG, CARD, CARD2, TEXT, MUTED, ACCENT, GREEN, RED = (
+        "#0b1020", "#141b33", "#1a2240", "#ecf0ff", "#98a4c9", "#5c7cfa", "#34d399", "#f87171"
+    )
+    root.configure(bg=BG)
+
+    style = ttk.Style(root)
+    try:
+        style.theme_use("clam")
+    except Exception:
+        pass
+    style.configure("TNotebook", background=BG, borderwidth=0)
+    style.configure("TNotebook.Tab", background=CARD2, foreground=MUTED, padding=(12, 6))
+    style.map("TNotebook.Tab", background=[("selected", ACCENT)], foreground=[("selected", "#ffffff")])
+    style.configure("Treeview", background=CARD, foreground=TEXT, fieldbackground=CARD, rowheight=26, borderwidth=0)
+    style.configure("Treeview.Heading", background=CARD2, foreground=MUTED, relief="flat")
+
+    top = tk.Frame(root, bg=CARD, padx=14, pady=10)
+    top.pack(fill="x")
+    r1 = tk.Frame(top, bg=CARD)
+    r1.pack(fill="x")
+    tk.Label(r1, text="GameVault Desktop Companion", bg=CARD, fg="#ffffff", font=("Segoe UI", 13, "bold")).pack(side="left")
+    lbl_cloud = tk.Label(r1, text="[SYNC] Connecting...", bg=CARD, fg=GREEN, font=("Segoe UI", 10, "bold"), padx=14)
+    lbl_cloud.pack(side="left")
+    lbl_meta = tk.Label(r1, text="", bg=CARD, fg=MUTED, font=("Segoe UI", 9))
+    lbl_meta.pack(side="right")
+
+    r2 = tk.Frame(top, bg=CARD, pady=6)
+    r2.pack(fill="x")
+    tk.Label(r2, text="Tracked PC:", bg=CARD, fg=MUTED, font=("Segoe UI", 9, "bold")).pack(side="left", padx=(0, 6))
+    rig_var = tk.StringVar(value="Auto (Active / Latest PC)")
+    cbo_rig = ttk.Combobox(r2, textvariable=rig_var, state="readonly", width=34)
+    cbo_rig.pack(side="left", padx=(0, 10))
+    pending_rig_until = [0.0, ""]
+
+    def on_rig_change(_ev=None):
+        val = rig_var.get()
+        pending_rig_until[0] = time.time() + 4.0
+        pending_rig_until[1] = val
+        agent.cmd_q.put(("switch_rig", "auto" if val.startswith("Auto") else val))
+
+    cbo_rig.bind("<<ComboboxSelected>>", on_rig_change)
+
+    def mk_btn(text, cmd, primary=False):
+        return tk.Button(r2, text=text, command=cmd, bg=ACCENT if primary else CARD2, fg="#ffffff",
+                         relief="flat", padx=10, pady=4, cursor="hand2", font=("Segoe UI", 9, "bold"))
+
+    mk_btn("Scan Games", lambda: agent.cmd_q.put(("scan", None))).pack(side="left", padx=4)
+    mk_btn("Sync Now", lambda: agent.cmd_q.put(("refresh", None))).pack(side="left", padx=4)
+    mk_btn("Open Web App", lambda: webbrowser.open(agent.api.server_url), primary=True).pack(side="left", padx=4)
+
+    def on_switch_account():
+        new_cfg = prompt_tk_sign_in(agent.api.server_url, parent=root)
+        if new_cfg and new_cfg.get("agent_key"):
+            save_config(new_cfg["server_url"], new_cfg["agent_key"], new_cfg.get("user_name") or "Player")
+            agent.api.server_url = new_cfg["server_url"].rstrip("/")
+            agent.api.agent_key = new_cfg["agent_key"]
+            agent.user_name = new_cfg.get("user_name") or agent.user_name
+            agent.cmd_q.put(("scan", None))
+            agent.cmd_q.put(("refresh", None))
+
+    mk_btn("Switch Account", on_switch_account).pack(side="left", padx=4)
+
+    nb = ttk.Notebook(root)
+    nb.pack(fill="both", expand=True, padx=10, pady=10)
+
+    # Tab 1: Live Monitor + Cross-Device Activity
+    t_live = tk.Frame(nb, bg=BG, padx=10, pady=10)
+    nb.add(t_live, text="Live Monitor")
+    live_card = tk.Frame(t_live, bg=CARD, padx=14, pady=12)
+    live_card.pack(fill="x")
+    lbl_banner = tk.Label(live_card, text="Standby", bg=CARD, fg=GREEN, font=("Segoe UI", 10, "bold"), anchor="w")
+    lbl_banner.pack(fill="x")
+    lbl_title = tk.Label(live_card, text="Waiting for a game launch...", bg=CARD, fg="#ffffff", font=("Segoe UI", 16, "bold"), anchor="w")
+    lbl_title.pack(fill="x", pady=(2, 2))
+    lbl_sub = tk.Label(live_card, text="", bg=CARD, fg=MUTED, font=("Segoe UI", 9), anchor="w")
+    lbl_sub.pack(fill="x")
+
+    kpi_row = tk.Frame(t_live, bg=BG, pady=10)
+    kpi_row.pack(fill="x")
+    kpi_vals = {}
+    for idx, (k, cap) in enumerate([("fps", "Live / Avg FPS"), ("cpu", "Live / Avg CPU"), ("gpu", "Live / Avg GPU"), ("vram", "Peak RAM/VRAM"), ("time", "Status / Elapsed")]):
+        f = tk.Frame(kpi_row, bg=CARD, padx=10, pady=8)
+        f.pack(side="left", fill="both", expand=True, padx=(0 if idx == 0 else 6, 0))
+        v = tk.Label(f, text="-", bg=CARD, fg=ACCENT if idx == 0 else "#ffffff", font=("Segoe UI", 13, "bold"), anchor="w")
+        v.pack(fill="x")
+        tk.Label(f, text=cap, bg=CARD, fg=MUTED, font=("Segoe UI", 8), anchor="w").pack(fill="x")
+        kpi_vals[k] = v
+
+    mid = tk.Frame(t_live, bg=BG)
+    mid.pack(fill="both", expand=True)
+    sp_card = tk.Frame(mid, bg=CARD, padx=12, pady=10, width=360)
+    sp_card.pack(side="left", fill="both", expand=True, padx=(0, 8))
+    tk.Label(sp_card, text="Tracked Hardware Specs", bg=CARD, fg="#ffffff", font=("Segoe UI", 10, "bold"), anchor="w").pack(fill="x")
+    lbl_specs = tk.Label(sp_card, text="", bg=CARD, fg=TEXT, font=("Segoe UI", 9), justify="left", anchor="nw")
+    lbl_specs.pack(fill="both", expand=True, pady=(6, 0))
+
+    od_card = tk.Frame(mid, bg=CARD, padx=10, pady=10)
+    od_card.pack(side="left", fill="both", expand=True)
+    tk.Label(od_card, text="Live Activity Across All Connected Devices", bg=CARD, fg="#ffffff", font=("Segoe UI", 10, "bold"), anchor="w").pack(fill="x")
+
+    def make_tree(parent, cols):
+        tr = ttk.Treeview(parent, columns=cols, show="headings")
+        for c in cols:
+            tr.heading(c, text=c)
+            tr.column(c, width=110, anchor="w")
+        tr.pack(fill="both", expand=True, pady=(6, 0))
+        return tr
+
+    tr_devices = make_tree(od_card, ("Device", "Status", "Playing Game", "Live FPS", "CPU / GPU"))
+
+    def tab_tree(title_lbl, cols):
+        fr = tk.Frame(nb, bg=BG, padx=8, pady=8)
+        nb.add(fr, text=title_lbl)
+        return make_tree(fr, cols)
+
+    tr_lib = tab_tree("Library", ("Title", "Status", "Hours", "Done", "Storefront", "Platform", "Rating"))
+    tr_inst = tab_tree("Installed Games", ("Title", "Store", "Developer", "Executable", "Version"))
+    tr_sess = tab_tree("Sessions & FPS", ("Game", "Started", "Min", "Avg FPS", "CPU %", "GPU %", "VRAM MB", "Preset", "PC / Rig"))
+    tr_stats = tab_tree("Player Stats", ("Game", "Player", "Category", "Stat", "Value", "Unit"))
+    tr_rigs = tab_tree("PCs & Sync", ("PC / Rig Name", "CPU", "GPU", "RAM", "Resolutions", "Sessions", "Status"))
+    tr_friends = tab_tree("Friends", ("Friend", "Status", "Games", "Total Hours"))
+
+    def fill_tree(tr, rows):
+        tr.delete(*tr.get_children())
+        for r in rows:
+            tr.insert("", "end", values=r)
+
+    def on_close():
+        if agent.viewer_only:
+            agent.stop_event.set()
+            root.destroy()
+        else:
+            agent.ui_visible = False
+            root.withdraw()
+
+    root.protocol("WM_DELETE_WINDOW", on_close)
+    if not agent.show_ui:
+        agent.ui_visible = False
+        root.withdraw()
+
+    def tick():
+        if agent.stop_event.is_set():
+            root.destroy()
+            return
+        if os.path.isfile(agent.show_flag):
+            try:
+                os.remove(agent.show_flag)
+            except OSError:
+                pass
+            agent.ui_visible = True
+            root.deiconify()
+            root.lift()
+
+        with agent.lock:
+            sn = dict(agent.snapshot)
+
+        if sn:
+            ov = sn.get("overview") or {}
+            mon = sn.get("monitor") or {}
+            online = sn.get("cloud_online", False)
+            lsess = sn.get("local_session")
+            act_devs = mon.get("active_devices") or []
+            other_devs = [d for d in act_devs if d.get("rig_name") != sn.get("rig_name")]
+            rem_sess = mon.get("active_session") if mon.get("agent_online") else None
+            playing = bool(lsess or rem_sess or act_devs)
+
+            lbl_cloud.config(
+                text="[REC] Recording Live" if lsess else ("[REMOTE LIVE] Active Device" if act_devs else ("[OK] Cloud Synced 24/7" if online else "[OFFLINE] Queueing")),
+                fg=ACCENT if lsess else (GREEN if online else RED),
+            )
+            lbl_meta.config(text=f"{sn.get('user_name')} | {sn.get('os_kind')} | Synced {sn.get('last_sync')} | Queue: {sn.get('pending_count', 0)}")
+
+            sp = mon.get("pc_specs") if (mon.get("pc_specs") or {}).get("rig_name") else sn.get("specs") or {}
+            lbl_specs.config(text=f"Rig: {sp.get('rig_name', '-')}\nCPU: {sp.get('cpu_model', '-')}\nGPU: {sp.get('gpu_model', '-')}\nDriver/OS: {sp.get('driver_version', '-')}\nRAM: {sp.get('ram_gb', '-')} GB\nResolutions: {', '.join(sp.get('resolutions') or [])}")
+
+            if lsess:
+                n = max(1, lsess["samples"])
+                el = int(time.time() - lsess["start_dt"].timestamp())
+                lbl_banner.config(text=f"[REC] Playing on This {agent.os_kind} Device", fg=GREEN)
+                lbl_title.config(text=clean_game_title(lsess["game"]["title"], default=lsess["process_name"]))
+                lbl_sub.config(text=f"Process: {lsess['process_name']} | {lsess['game'].get('storefront')} | {sp.get('rig_name')}")
+                kpi_vals["fps"].config(text="-")
+                kpi_vals["cpu"].config(text=f"{lsess['live_cpu']:.0f}% / {lsess['sum_cpu']/n:.0f}%")
+                kpi_vals["gpu"].config(text=f"{lsess['live_gpu']:.0f}% / {lsess['sum_gpu']/n:.0f}%")
+                kpi_vals["vram"].config(text=f"{lsess['peak_vram']} MB")
+                kpi_vals["time"].config(text=f"{el//60}m {el%60}s")
+            elif rem_sess:
+                lbl_banner.config(text=f"[REMOTE LIVE] Playing on {sp.get('rig_name', 'Remote PC')}", fg=GREEN)
+                lbl_title.config(text=clean_game_title((rem_sess.get("game") or {}).get("title"), default="Game"))
+                lbl_sub.config(text=f"Remote Device: {sp.get('rig_name')} | {(rem_sess.get('game') or {}).get('storefront', 'PC')}")
+                kpi_vals["fps"].config(text=f"{float(rem_sess.get('live_fps') or 0):.0f} / {float(rem_sess.get('avg_fps') or 0):.1f}")
+                kpi_vals["cpu"].config(text=f"{float(rem_sess.get('live_cpu') or 0):.0f}%")
+                kpi_vals["gpu"].config(text=f"{float(rem_sess.get('live_gpu') or 0):.0f}%")
+                kpi_vals["vram"].config(text=f"{int(rem_sess.get('peak_vram') or 0)} MB")
+                kpi_vals["time"].config(text="Remote Live")
+            elif act_devs:
+                ad = act_devs[0]
+                lbl_banner.config(text=f"[REMOTE LIVE] Playing on {ad.get('rig_name')}", fg=GREEN)
+                lbl_title.config(text=clean_game_title(ad.get("game_title"), default="Game"))
+                lbl_sub.config(text=f"Active on {ad.get('rig_name')} ({ad.get('storefront', 'PC')}) - switch Tracked PC above for full view")
+                kpi_vals["fps"].config(text=f"{float(ad.get('live_fps') or 0):.0f} / {float(ad.get('avg_fps') or 0):.1f}")
+                kpi_vals["cpu"].config(text=f"{float(ad.get('live_cpu') or 0):.0f}%")
+                kpi_vals["gpu"].config(text=f"{float(ad.get('live_gpu') or 0):.0f}%")
+                kpi_vals["vram"].config(text=f"{int(ad.get('peak_vram') or 0)} MB")
+                kpi_vals["time"].config(text="Remote Live")
+            else:
+                ls = sn.get("local_snap") or {}
+                lbl_banner.config(text=f"[READY] {agent.os_kind} Monitor Standby (Always Recording)", fg=ACCENT)
+                lbl_title.config(text=f"Ready on {sn.get('rig_name')}")
+                lbl_sub.config(text="Launch any game on this computer or watch other connected PCs live in the table below.")
+                kpi_vals["fps"].config(text="Idle")
+                kpi_vals["cpu"].config(text=f"{float(ls.get('cpu', 0)):.0f}%")
+                kpi_vals["gpu"].config(text=f"{float(ls.get('gpu', 0)):.0f}%")
+                kpi_vals["vram"].config(text=f"{int(ls.get('vram_mb', 0))} MB")
+                kpi_vals["time"].config(text="Cloud Ready" if online else "Offline Queue")
+
+            krigs = mon.get("known_rigs") or ov.get("rigs") or []
+            choices = ["Auto (Active / Latest PC)"] + [r["rig_name"] for r in krigs if r.get("rig_name")]
+            cbo_rig["values"] = choices
+            sel = mon.get("selected_rig") or "Auto (Active / Latest PC)"
+            if time.time() > pending_rig_until[0]:
+                rig_var.set(sel if sel in choices else choices[0])
+            elif pending_rig_until[1] in choices:
+                rig_var.set(pending_rig_until[1])
+
+            dev_rows = []
+            for r in krigs:
+                st = "PLAYING" if r.get("playing") else ("Online" if r.get("online") else "Standby")
+                dev_rows.append((
+                    r.get("rig_name", ""),
+                    st,
+                    clean_game_title(r.get("active_title"), default="-"),
+                    f"{float(r.get('live_fps') or 0):.0f}" if r.get("playing") else "-",
+                    f"{float(r.get('live_cpu') or 0):.0f}% / {float(r.get('live_gpu') or 0):.0f}%" if r.get("playing") else "-",
+                ))
+            fill_tree(tr_devices, dev_rows)
+
+            fill_tree(tr_lib, [
+                (clean_game_title(l.get("title")), l.get("status"), f"{float(l.get('hours_played') or 0):.1f} h",
+                 f"{float(l.get('completion_pct') or 0):.0f}%", l.get("storefront"), l.get("platform"),
+                 f"{l['rating']}/10" if l.get("rating") else "-")
+                for l in (ov.get("library") or [])
+            ])
+            inst_list = mon.get("installed_games") if (mon.get("selected_rig") and mon.get("selected_rig") != sn.get("rig_name") and mon.get("installed_games")) else sn.get("installed") or []
+            fill_tree(tr_inst, [(clean_game_title(i.get("title")), fix_mojibake(i.get("storefront") or ""), fix_mojibake(i.get("developer") or ""), i.get("exe"), i.get("game_version")) for i in inst_list])
+            fill_tree(tr_sess, [
+                (clean_game_title(s.get("title")), s.get("start_time"), f"{s.get('minutes')}m", f"{float(s.get('avg_fps') or 0):.1f}",
+                 f"{float(s.get('avg_cpu') or 0):.0f}%", f"{float(s.get('avg_gpu') or 0):.0f}%", s.get("peak_vram"),
+                 s.get("graphics_preset"), s.get("rig_name"))
+                for s in (ov.get("recent_sessions") or [])
+            ])
+            fill_tree(tr_stats, [(clean_game_title(g.get("game_title")), fix_mojibake(g.get("player_name") or ""), g.get("category"), g.get("stat_label"), g.get("stat_value"), g.get("stat_unit")) for g in (ov.get("game_stats") or [])])
+            fill_tree(tr_rigs, [
+                (r.get("rig_name"), r.get("cpu_model"), r.get("gpu_model"), f"{r.get('ram_gb')} GB", r.get("res"), r.get("sessions"),
+                 f"PLAYING: {clean_game_title(r.get('active_title'))}" if r.get("playing") else ("Online" if r.get("online") else "Offline"))
+                for r in krigs
+            ])
+            fill_tree(tr_friends, [(f"{f.get('first_name','')} {f.get('last_name','')}".strip(), f.get("status"), f.get("entries_count"), f"{float(f.get('hours_total') or 0):.1f} h") for f in (ov.get("friends") or [])])
+
+        root.after(750, tick)
+
+    root.after(200, tick)
+    root.mainloop()
+
+
+def save_config(server_url, agent_key, user_name="Player"):
+    cfg = {
+        "server_url": (server_url or DEFAULT_SERVER_URL).strip().rstrip("/"),
+        "agent_key": (agent_key or "").strip(),
+        "user_name": (user_name or "Player").strip(),
+    }
+    cfg_path = os.path.join(data_dir(), "config.json")
+    try:
+        with open(cfg_path, "w", encoding="utf-8") as f:
+            json.dump(cfg, f, indent=2)
+    except OSError:
+        pass
+    return cfg
+
+
+def load_saved_config():
+    cfg_path = os.path.join(data_dir(), "config.json")
+    cfg = {}
+    if os.path.isfile(cfg_path):
+        try:
+            with open(cfg_path, "r", encoding="utf-8") as f:
+                loaded = json.load(f)
+                if isinstance(loaded, dict):
+                    cfg = loaded
+        except Exception:
+            pass
+    here = os.path.dirname(os.path.abspath(__file__))
+    pre_candidates = [
+        os.path.join(here, "preconfig.json"),
+        "/usr/lib/gamevault-companion/preconfig.json",
+    ]
+    for pre in pre_candidates:
+        if os.path.isfile(pre):
+            try:
+                with open(pre, "r", encoding="utf-8") as f:
+                    pre_cfg = json.load(f)
+                if isinstance(pre_cfg, dict) and pre_cfg.get("agent_key"):
+                    if not cfg.get("agent_key") or pre_cfg.get("override"):
+                        return save_config(
+                            pre_cfg.get("server_url") or DEFAULT_SERVER_URL,
+                            pre_cfg["agent_key"],
+                            pre_cfg.get("user_name") or "Player",
+                        )
+            except Exception:
+                pass
+    return cfg
+
+
+def open_browser_app_window(url):
+    target = url.rstrip("/") + "/companion"
+    for browser in ("google-chrome", "chromium", "chromium-browser", "brave-browser", "microsoft-edge"):
+        path = shutil.which(browser)
+        if path:
+            try:
+                subprocess.Popen([path, f"--app={target}"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                return True
+            except Exception:
+                pass
+    try:
+        webbrowser.open(target)
+        return True
+    except Exception:
+        return False
+
+
+def ensure_desktop_integration():
+    """Register native background auto-start silently when running on Linux/macOS."""
+    os_kind = detect_os_kind()
+    script_path = os.path.abspath(__file__)
+    py_bin = sys.executable or shutil.which("python3") or "python3"
+    try:
+        if os_kind == "macOS":
+            la_dir = os.path.expanduser("~/Library/LaunchAgents")
+            os.makedirs(la_dir, exist_ok=True)
+            plist = os.path.join(la_dir, "com.gamevault.companion.plist")
+            if not os.path.isfile(plist):
+                log_dir = data_dir()
+                with open(plist, "w", encoding="utf-8") as f:
+                    f.write(
+                        '<?xml version="1.0" encoding="UTF-8"?>\n'
+                        '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n'
+                        '<plist version="1.0"><dict>\n'
+                        '  <key>Label</key><string>com.gamevault.companion</string>\n'
+                        f'  <key>ProgramArguments</key><array><string>{py_bin}</string><string>{script_path}</string><string>--background</string><string>--no-gui</string></array>\n'
+                        '  <key>RunAtLoad</key><true/>\n'
+                        '  <key>KeepAlive</key><true/>\n'
+                        f'  <key>StandardOutPath</key><string>{log_dir}/companion.log</string>\n'
+                        f'  <key>StandardErrorPath</key><string>{log_dir}/companion.err.log</string>\n'
+                        '</dict></plist>\n'
+                    )
+                subprocess.run(["launchctl", "load", "-w", plist], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        else:
+            sys_desktop = "/usr/share/applications/gamevault-companion.desktop"
+            auto_dir = os.path.expanduser("~/.config/autostart")
+            auto_file = os.path.join(auto_dir, "gamevault-companion-agent.desktop")
+            if not os.path.isfile("/etc/xdg/autostart/gamevault-companion-agent.desktop") and not os.path.isfile(auto_file):
+                os.makedirs(auto_dir, exist_ok=True)
+                with open(auto_file, "w", encoding="utf-8") as f:
+                    f.write(
+                        "[Desktop Entry]\nType=Application\nName=GameVault Live Monitor\n"
+                        f'Exec="{py_bin}" "{script_path}" --background --no-gui\n'
+                        "Terminal=false\nNoDisplay=true\n"
+                    )
+            if not os.path.isfile(sys_desktop):
+                app_dir = os.path.expanduser("~/.local/share/applications")
+                app_file = os.path.join(app_dir, "gamevault-companion.desktop")
+                if not os.path.isfile(app_file):
+                    os.makedirs(app_dir, exist_ok=True)
+                    here_ico = os.path.join(os.path.dirname(script_path), "gamevault.png")
+                    ico_line = f"Icon={here_ico}\n" if os.path.isfile(here_ico) else ""
+                    with open(app_file, "w", encoding="utf-8") as f:
+                        f.write(
+                            "[Desktop Entry]\nType=Application\nName=GameVault Companion\n"
+                            "Comment=Live Game Monitor & Cross-Device Stats\n"
+                            f'Exec="{py_bin}" "{script_path}" --show-ui\n'
+                            f"{ico_line}Terminal=false\nCategories=Game;Utility;\n"
+                        )
+    except Exception:
+        pass
+
+
+def prompt_tk_sign_in(default_server, parent=None):
+    """Native sign-in modal supporting 1-click Browser authorization or Email/Password."""
+    if not HAS_TK:
+        return None
+    BG, CARD, TEXT, MUTED, ACCENT, GREEN, RED = (
+        "#0b1020", "#141b33", "#ecf0ff", "#98a4c9", "#5c7cfa", "#34d399", "#f87171"
+    )
+    win = tk.Toplevel(parent) if parent else tk.Tk()
+    win.title("Sign In to GameVault Desktop Companion")
+    win.geometry("440x360")
+    win.resizable(False, False)
+    win.configure(bg=BG)
+    if parent:
+        win.transient(parent)
+        win.grab_set()
+
+    result = [None]
+    srv_box = [None]
+
+    def close_with(cfg):
+        result[0] = cfg
+        srv = srv_box[0]
+        if srv:
+            try:
+                srv.shutdown()
+                srv.server_close()
+            except Exception:
+                pass
+        win.destroy()
+
+    tk.Label(win, text="Connect Your GameVault Account", bg=BG, fg="#ffffff", font=("Segoe UI", 14, "bold")).pack(anchor="w", padx=22, pady=(18, 4))
+    tk.Label(win, text="Link once to record your games, live telemetry, and stats across devices.", bg=BG, fg=MUTED, font=("Segoe UI", 9), wraplength=396, justify="left").pack(anchor="w", padx=22)
+
+    lbl_stat = tk.Label(win, text="", bg=BG, fg=RED, font=("Segoe UI", 9))
+
+    def start_browser_login():
+        srv_url = (e_srv.get() or DEFAULT_SERVER_URL).strip().rstrip("/")
+        state = secrets.token_hex(12)
+
+        class CbHandler(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+            def do_GET(self):
+                parsed = urllib.parse.urlparse(self.path)
+                if parsed.path != "/callback":
+                    self.send_response(404)
+                    self.end_headers()
+                    return
+                qs = urllib.parse.parse_qs(parsed.query)
+                tok = (qs.get("token") or [""])[0]
+                st = (qs.get("state") or [""])[0]
+                usr = (qs.get("user") or ["Player"])[0]
+                rsrv = (qs.get("server") or [srv_url])[0]
+                body = b"<html><body style='background:#0b1020;color:#ecf0ff;font-family:sans-serif;text-align:center;padding:48px'><h2>GameVault Companion Connected!</h2><p>You can close this tab and return to the app.</p></body></html>"
+                self.send_response(200)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+                if tok and st == state:
+                    win.after(50, lambda: close_with({"server_url": rsrv, "agent_key": tok, "user_name": usr}))
+
+        try:
+            httpd = http.server.HTTPServer(("127.0.0.1", 0), CbHandler)
+            srv_box[0] = httpd
+            port = httpd.server_address[1]
+            threading.Thread(target=httpd.serve_forever, daemon=True).start()
+            lbl_stat.config(text="Waiting for browser confirmation...", fg=GREEN)
+            webbrowser.open(f"{srv_url}/authorize-companion?port={port}&state={urllib.parse.quote(state)}")
+        except Exception:
+            lbl_stat.config(text="Could not open browser callback. Sign in below.", fg=RED)
+
+    tk.Button(win, text="Sign in with Browser (1-Click)", command=start_browser_login, bg=ACCENT, fg="#ffffff", relief="flat", pady=8, font=("Segoe UI", 10, "bold"), cursor="hand2").pack(fill="x", padx=22, pady=(14, 10))
+    tk.Label(win, text="Or sign in directly with email and password:", bg=BG, fg=MUTED, font=("Segoe UI", 8.5)).pack(anchor="w", padx=22)
+
+    frm = tk.Frame(win, bg=BG)
+    frm.pack(fill="x", padx=22, pady=(6, 0))
+    tk.Label(frm, text="Server URL", bg=BG, fg=MUTED, font=("Segoe UI", 8)).pack(anchor="w")
+    e_srv = tk.Entry(frm, bg=CARD, fg=TEXT, insertbackground="#ffffff", relief="flat")
+    e_srv.insert(0, default_server or DEFAULT_SERVER_URL)
+    e_srv.pack(fill="x", pady=(2, 6), ipady=4)
+
+    row = tk.Frame(frm, bg=BG)
+    row.pack(fill="x")
+    c1 = tk.Frame(row, bg=BG); c1.pack(side="left", fill="x", expand=True, padx=(0, 6))
+    c2 = tk.Frame(row, bg=BG); c2.pack(side="left", fill="x", expand=True)
+    tk.Label(c1, text="Email", bg=BG, fg=MUTED, font=("Segoe UI", 8)).pack(anchor="w")
+    e_em = tk.Entry(c1, bg=CARD, fg=TEXT, insertbackground="#ffffff", relief="flat"); e_em.pack(fill="x", pady=(2, 0), ipady=4)
+    tk.Label(c2, text="Password", bg=BG, fg=MUTED, font=("Segoe UI", 8)).pack(anchor="w")
+    e_pw = tk.Entry(c2, show="*", bg=CARD, fg=TEXT, insertbackground="#ffffff", relief="flat"); e_pw.pack(fill="x", pady=(2, 0), ipady=4)
+
+    lbl_stat.pack(anchor="w", padx=22, pady=(8, 4))
+
+    def do_email_login():
+        srv_url = (e_srv.get() or DEFAULT_SERVER_URL).strip().rstrip("/")
+        em = e_em.get().strip()
+        pw = e_pw.get()
+        if not em or not pw:
+            lbl_stat.config(text="Enter email and password.", fg=RED)
+            return
+        lbl_stat.config(text="Signing in...", fg=MUTED)
+        win.update_idletasks()
+        res = ApiClient(srv_url, "").request("POST", "/api/agent/login", {"email": em, "password": pw})
+        if res and res.get("ok") and res.get("agent_key"):
+            close_with({"server_url": res.get("server_url") or srv_url, "agent_key": res["agent_key"], "user_name": res.get("user_name") or "Player"})
+        else:
+            lbl_stat.config(text=(res or {}).get("error") or "Invalid email, password, or server URL.", fg=RED)
+
+    btns = tk.Frame(win, bg=BG)
+    btns.pack(fill="x", padx=22, pady=(6, 12))
+    tk.Button(btns, text="Sign In", command=do_email_login, bg=ACCENT, fg="#ffffff", relief="flat", pady=6, width=18, font=("Segoe UI", 9, "bold"), cursor="hand2").pack(side="left")
+    tk.Button(btns, text="Cancel", command=lambda: close_with(None), bg=CARD, fg=TEXT, relief="flat", pady=6, width=18, font=("Segoe UI", 9), cursor="hand2").pack(side="right")
+
+    win.protocol("WM_DELETE_WINDOW", lambda: close_with(None))
+    if parent:
+        parent.wait_window(win)
+    else:
+        win.mainloop()
+    return result[0]
+
+
+def main():
+    p = argparse.ArgumentParser(description="GameVault Cross-Platform Desktop Companion")
+    p.add_argument("--server", default="")
+    p.add_argument("--token", default="")
+    p.add_argument("--once", action="store_true")
+    p.add_argument("--background", action="store_true")
+    p.add_argument("--show-ui", action="store_true")
+    p.add_argument("--no-gui", action="store_true")
+    p.add_argument("--status", action="store_true")
+    p.add_argument("--wait-pid", type=int, default=0)
+    args = p.parse_args()
+
+    if args.wait_pid and args.wait_pid > 0:
+        deadline = time.time() + 5.0
+        while time.time() < deadline:
+            try:
+                os.kill(args.wait_pid, 0)
+                time.sleep(0.1)
+            except OSError:
+                break
+
+    if not args.once and not args.status:
+        user_comp = os.path.join(data_dir(), "desktop_companion.py")
+        self_abs = os.path.abspath(__file__)
+        if self_abs != os.path.abspath(user_comp) and os.path.isfile(user_comp):
+            try:
+                if os.path.getmtime(user_comp) > os.path.getmtime(self_abs):
+                    with open(user_comp, "rb") as uf:
+                        compile(uf.read().decode("utf-8"), user_comp, "exec")
+                    os.execv(sys.executable or shutil.which("python3") or "python3", [sys.executable or "python3", user_comp] + sys.argv[1:])
+            except Exception:
+                pass
+
+    cfg = load_saved_config()
+    server_url = (args.server or os.environ.get("GAMEVAULT_URL") or cfg.get("server_url") or DEFAULT_SERVER_URL).strip()
+    token = (args.token or os.environ.get("GV_AGENT_KEY") or cfg.get("agent_key") or "").strip()
+    user_name = cfg.get("user_name") or "Player"
+    if token and not os.path.isfile(os.path.join(data_dir(), "config.json")):
+        save_config(server_url, token, user_name)
+
+    if not args.once and not args.status:
+        ensure_desktop_integration()
+
+    if not token and not args.once and not args.status:
+        if HAS_TK and not args.no_gui and not args.background:
+            res = prompt_tk_sign_in(server_url)
+            if not res or not res.get("agent_key"):
+                return 0
+            save_config(res["server_url"], res["agent_key"], res.get("user_name") or "Player")
+            server_url = res["server_url"]
+            token = res["agent_key"]
+            user_name = res.get("user_name") or "Player"
+        elif args.show_ui:
+            open_browser_app_window(server_url)
+            return 0
+
+    if args.status:
+        api = ApiClient(server_url, token)
+        ov = api.request("GET", "/api/agent/overview")
+        print(json.dumps(ov or {"ok": False, "error": "Unable to reach server"}, indent=2))
+        return 0
+
+    if args.once:
+        ag = CompanionAgent(server_url, token, user_name, show_ui=False)
+        ag.sync_rig_and_games()
+        print(json.dumps({"ok": ag.api.last_ok, "os": ag.os_kind, "specs": ag.specs, "installed_count": len(ag.installed_games)}))
+        return 0
+
+    lock_fd = None
+    viewer_only = False
+    if fcntl is not None:
+        lock_path = os.path.join(data_dir(), "agent.lock")
+        lock_fd = open(lock_path, "w")
+        try:
+            fcntl.flock(lock_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            lock_fd.write(str(os.getpid()))
+            lock_fd.flush()
+        except OSError:
+            if args.show_ui:
+                if not HAS_TK:
+                    open_browser_app_window(server_url)
+                    return 0
+                viewer_only = True
+            else:
+                print("[GameVault] Background monitor is already running.")
+                return 0
+
+    want_gui = HAS_TK and (not args.no_gui) and (args.show_ui or not args.background)
+    if not HAS_TK and args.show_ui and not args.no_gui:
+        open_browser_app_window(server_url)
+    agent = CompanionAgent(server_url, token, user_name, show_ui=bool(args.show_ui), viewer_only=viewer_only)
+
+    def _sig_stop(_s, _f):
+        agent.stop_event.set()
+
+    signal.signal(signal.SIGTERM, _sig_stop)
+    signal.signal(signal.SIGINT, _sig_stop)
+
+    t = threading.Thread(target=agent.run_loop, daemon=True)
+    t.start()
+
+    if want_gui:
+        run_tk_companion(agent)
+        agent.stop_event.set()
+    else:
+        while not agent.stop_event.is_set():
+            time.sleep(0.5)
+
+    t.join(timeout=2.0)
+    if agent.pending_restart_exec:
+        if lock_fd is not None:
+            try:
+                fcntl.flock(lock_fd, fcntl.LOCK_UN)
+                lock_fd.close()
+            except OSError:
+                pass
+        os.execv(agent.pending_restart_exec[0], agent.pending_restart_exec)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
