@@ -1,3 +1,9 @@
 .vercel
 .env*
 monitor_state*.json
+.venv/
+__pycache__/
+*.pyc
+*.pyo
+*:Zone.Identifier
+*.Zone.Identifier

@@ -9,11 +9,9 @@
 -- Run with psql as a superuser (the script uses psql's \connect):
 --     psql -U postgres -f schema.sql
 --
--- Table names are written in capitals to match the Phase 2 report.
+-- Table names are written in capitals to match the Phase 2/3 design reports.
 -- PostgreSQL folds unquoted names to lower case, so in the app they are
 -- simply users, game, play_session, lib_entry_progress, and so on.
---
--- Lines tagged  [GUESS]  are choices Phase 2 did not pin down. Review them.
 -- =====================================================================
 
 \set ON_ERROR_STOP on
@@ -21,8 +19,7 @@
 DROP DATABASE IF EXISTS gamevault WITH (FORCE);
 DROP ROLE IF EXISTS gamevault_app;
 
--- [GUESS] role name and password are placeholders. Change the password
--- before submitting and put the same value in the app's config.
+-- Default local role and password for development (override via GV_DB_* env vars in production).
 CREATE ROLE gamevault_app LOGIN PASSWORD 'GameVault#2300';
 
 CREATE DATABASE gamevault ENCODING 'UTF8' TEMPLATE template0;
@@ -302,7 +299,7 @@ CREATE INDEX idx_monitor_state_agent_token ON MONITOR_STATE ((data->>'agent_toke
 -- ---------------------------------------------------------------------
 CREATE INDEX idx_entry_user_status ON USER_LIB_ENTRY (user_id, status);
 CREATE INDEX idx_game_title        ON GAME (title);
-CREATE INDEX idx_gg_genre          ON GAME_GENRE (genre_id, game_id);   -- [GUESS] column list was cut off in the Phase 2 PDF
+CREATE INDEX idx_gg_genre          ON GAME_GENRE (genre_id, game_id);
 CREATE INDEX idx_sess_rig_time     ON PLAY_SESSION (rig_id, start_time);
 CREATE INDEX idx_sess_entry_driver ON PLAY_SESSION (entry_id, driver_version);
 CREATE INDEX idx_user_login_active ON USER_LOGIN (user_id, is_active, logged_in_at DESC);
@@ -369,8 +366,7 @@ BEFORE INSERT OR UPDATE ON PLAY_SESSION
 FOR EACH ROW EXECUTE FUNCTION fn_session_check();
 
 -- C1/C2 from the other side: an entry with sessions cannot move to a
--- non-PC platform or to another user.  [GUESS] not listed in Phase 2, but
--- without it C1/C2 could be broken by editing the entry instead of the session.
+-- non-PC platform or to another user (closes entry-mutation bypass of C1/C2).
 CREATE FUNCTION fn_entry_check() RETURNS trigger
 LANGUAGE plpgsql AS $$
 BEGIN

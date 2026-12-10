@@ -2,7 +2,8 @@
 
 **Team:** Tyler Matheny & Tejas Jillella  
 **Live Deployment:** https://gamevault-tyler-tejas.vercel.app (Vercel + Supabase PostgreSQL)  
-**Feature Overview PDF:** `../../../GameVault_Features_Overview.pdf` (located in the project root folder)
+**Phase 3 Report:** `SpecialForces_report.pdf`  
+**Project Overview & DB Design PDFs:** `../GameVault_Features_Overview.pdf`, `../GameVault_Database_Architecture_and_Design_Choices.pdf`
 
 GameVault is a full-stack Flask + PostgreSQL video game backlog, completion, hardware telemetry, and social companion platform paired with native desktop applications across **Windows, macOS, Linux / SteamOS, and Chromebook**.
 
@@ -50,13 +51,15 @@ Download the native application for your OS directly from **Live Monitor (`/moni
 
 ## Project Layout
 
+Inside `SpecialForces_source/gamevault_app/`:
+
 - `app.py` — Flask web routes, session auth, cloud API (`/api/agent/*`, `/api/game/telemetry`), and OS app download endpoints.
 - `monitor_service.py` — Database-backed `MONITOR_STATE`, multi-PC telemetry merging, catalog/library sync, title normalization, and public game API lookups.
 - `desktop_packager.py` — Generates personalized `.exe` PE-overlay downloads, macOS `.app` zip bundles, Debian `.deb` installers, and Linux `.tar.gz` bundles in memory.
-- `desktop_companion.py` — Cross-platform macOS / Linux / Chromebook live telemetry agent, Tkinter HUD, and in-app Sign-In dialog.
+- `desktop_companion.py` — Cross-platform macOS / Linux / Chromebook live telemetry agent, Tkinter HUD, and in-app Sign-In dialog (`v2.1.0` SHA-256 auto-updater).
 - `desktop_app/` — Native source and assets (`windows/GameVaultCompanion.cs`, `windows/app.manifest`, `linux/launcher.c`, `build_assets.py`, `.ico`/`.icns`/`.png` icons).
-- `templates/` & `static/` — HTML Jinja templates, CSS (`style.css`), compiled `static/downloads/GameVaultCompanion.exe`, SVG & PNG icons.
-- `sql/schema.sql` — Full PostgreSQL schema, constraints, triggers (`LIB_ENTRY_PROGRESS`), indexes, and seed data.
+- `templates/` & `static/` — 18 HTML Jinja templates, CSS (`style.css`), compiled `static/downloads/GameVaultCompanion.exe`, SVG & PNG icons.
+- `sql/` — Full PostgreSQL schema (`schema.sql` for local superuser init, `supabase_schema.sql` for Vercel + Supabase cloud deployment).
 
 ---
 
@@ -65,12 +68,14 @@ Download the native application for your OS directly from **Live Monitor (`/moni
 Automated setup (installs PostgreSQL, Python venv, schema, and starts Flask on port `5000`):
 
 ```bash
+cd SpecialForces_source/gamevault_app
 ./install.sh
 ```
 
 Or manual setup:
 
 ```bash
+cd SpecialForces_source/gamevault_app
 sudo apt-get update && sudo apt-get install -y postgresql python3 python3-venv
 sudo -u postgres psql -v ON_ERROR_STOP=1 -f sql/schema.sql
 python3 -m venv .venv
