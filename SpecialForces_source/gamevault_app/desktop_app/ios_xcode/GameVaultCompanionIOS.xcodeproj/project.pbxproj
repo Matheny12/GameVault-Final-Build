@@ -1,0 +1,273 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 56;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		BB0001012C00000000000001 /* GameVaultiOSApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0002012C00000000000001 /* GameVaultiOSApp.swift */; };
+		BB0001022C00000000000001 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0002022C00000000000001 /* ContentView.swift */; };
+		BB0001032C00000000000001 /* GvTheme.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0002032C00000000000001 /* GvTheme.swift */; };
+		BB0001042C00000000000001 /* GvApiClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0002042C00000000000001 /* GvApiClient.swift */; };
+		BB0001052C00000000000001 /* GvGameFilter.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0002052C00000000000001 /* GvGameFilter.swift */; };
+		BB0001062C00000000000001 /* GvSessionStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0002062C00000000000001 /* GvSessionStore.swift */; };
+		BB0001072C00000000000001 /* GvMonitorEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0002072C00000000000001 /* GvMonitorEngine.swift */; };
+		BB0001082C00000000000001 /* GvAppIntents.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0002082C00000000000001 /* GvAppIntents.swift */; };
+		BB0001092C00000000000001 /* GvViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0002092C00000000000001 /* GvViews.swift */; };
+		BB0001102C00000000000001 /* GvMoreViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0002102C00000000000001 /* GvMoreViews.swift */; };
+		BB0001112C00000000000001 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = BB0002112C00000000000001 /* Assets.xcassets */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		BB0000012C00000000000001 /* GameVaultCompanionIOS.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = GameVaultCompanionIOS.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		BB0002012C00000000000001 /* GameVaultiOSApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GameVaultiOSApp.swift; sourceTree = "<group>"; };
+		BB0002022C00000000000001 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
+		BB0002032C00000000000001 /* GvTheme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GvTheme.swift; sourceTree = "<group>"; };
+		BB0002042C00000000000001 /* GvApiClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GvApiClient.swift; sourceTree = "<group>"; };
+		BB0002052C00000000000001 /* GvGameFilter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GvGameFilter.swift; sourceTree = "<group>"; };
+		BB0002062C00000000000001 /* GvSessionStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GvSessionStore.swift; sourceTree = "<group>"; };
+		BB0002072C00000000000001 /* GvMonitorEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GvMonitorEngine.swift; sourceTree = "<group>"; };
+		BB0002082C00000000000001 /* GvAppIntents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GvAppIntents.swift; sourceTree = "<group>"; };
+		BB0002092C00000000000001 /* GvViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GvViews.swift; sourceTree = "<group>"; };
+		BB0002102C00000000000001 /* GvMoreViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GvMoreViews.swift; sourceTree = "<group>"; };
+		BB0002112C00000000000001 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		BB0002122C00000000000001 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		BB0002132C00000000000001 /* GameVaultCompanionIOS.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = GameVaultCompanionIOS.entitlements; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		BB0003012C00000000000001 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		BB0004012C00000000000001 = {
+			isa = PBXGroup;
+			children = (
+				BB0004022C00000000000001 /* GameVaultCompanionIOS */,
+				BB0004032C00000000000001 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		BB0004022C00000000000001 /* GameVaultCompanionIOS */ = {
+			isa = PBXGroup;
+			children = (
+				BB0002012C00000000000001 /* GameVaultiOSApp.swift */,
+				BB0002022C00000000000001 /* ContentView.swift */,
+				BB0002032C00000000000001 /* GvTheme.swift */,
+				BB0002042C00000000000001 /* GvApiClient.swift */,
+				BB0002052C00000000000001 /* GvGameFilter.swift */,
+				BB0002062C00000000000001 /* GvSessionStore.swift */,
+				BB0002072C00000000000001 /* GvMonitorEngine.swift */,
+				BB0002082C00000000000001 /* GvAppIntents.swift */,
+				BB0002092C00000000000001 /* GvViews.swift */,
+				BB0002102C00000000000001 /* GvMoreViews.swift */,
+				BB0002112C00000000000001 /* Assets.xcassets */,
+				BB0002122C00000000000001 /* Info.plist */,
+				BB0002132C00000000000001 /* GameVaultCompanionIOS.entitlements */,
+			);
+			path = GameVaultCompanionIOS;
+			sourceTree = "<group>";
+		};
+		BB0004032C00000000000001 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				BB0000012C00000000000001 /* GameVaultCompanionIOS.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		BB0005012C00000000000001 /* GameVaultCompanionIOS */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = BB0006022C00000000000001 /* Build configuration list for PBXNativeTarget "GameVaultCompanionIOS" */;
+			buildPhases = (
+				BB0007012C00000000000001 /* Sources */,
+				BB0003012C00000000000001 /* Frameworks */,
+				BB0007022C00000000000001 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = GameVaultCompanionIOS;
+			productName = GameVaultCompanionIOS;
+			productReference = BB0000012C00000000000001 /* GameVaultCompanionIOS.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		BB0008012C00000000000001 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastSwiftUpdateCheck = 1600;
+				LastUpgradeCheck = 1600;
+			};
+			buildConfigurationList = BB0006012C00000000000001 /* Build configuration list for PBXProject "GameVaultCompanionIOS" */;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+			);
+			mainGroup = BB0004012C00000000000001;
+			productRefGroup = BB0004032C00000000000001 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				BB0005012C00000000000001 /* GameVaultCompanionIOS */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		BB0007022C00000000000001 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				BB0001112C00000000000001 /* Assets.xcassets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		BB0007012C00000000000001 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				BB0001012C00000000000001 /* GameVaultiOSApp.swift in Sources */,
+				BB0001022C00000000000001 /* ContentView.swift in Sources */,
+				BB0001032C00000000000001 /* GvTheme.swift in Sources */,
+				BB0001042C00000000000001 /* GvApiClient.swift in Sources */,
+				BB0001052C00000000000001 /* GvGameFilter.swift in Sources */,
+				BB0001062C00000000000001 /* GvSessionStore.swift in Sources */,
+				BB0001072C00000000000001 /* GvMonitorEngine.swift in Sources */,
+				BB0001082C00000000000001 /* GvAppIntents.swift in Sources */,
+				BB0001092C00000000000001 /* GvViews.swift in Sources */,
+				BB0001102C00000000000001 /* GvMoreViews.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		BB0009012C00000000000001 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				INFOPLIST_FILE = GameVaultCompanionIOS/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+				MARKETING_VERSION = 2.1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.tyler-tejas.gamevault.ios;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		BB0009022C00000000000001 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				INFOPLIST_FILE = GameVaultCompanionIOS/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+				MARKETING_VERSION = 2.1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.tyler-tejas.gamevault.ios;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		BB0009032C00000000000001 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = GameVaultCompanionIOS/GameVaultCompanionIOS.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = LQP837P778;
+				INFOPLIST_FILE = GameVaultCompanionIOS/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 2.1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.tyler-tejas.gamevault.ios;
+				PRODUCT_NAME = GameVaultCompanionIOS;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		BB0009042C00000000000001 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = GameVaultCompanionIOS/GameVaultCompanionIOS.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = LQP837P778;
+				INFOPLIST_FILE = GameVaultCompanionIOS/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 2.1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.tyler-tejas.gamevault.ios;
+				PRODUCT_NAME = GameVaultCompanionIOS;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		BB0006012C00000000000001 /* Build configuration list for PBXProject "GameVaultCompanionIOS" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				BB0009012C00000000000001 /* Debug */,
+				BB0009022C00000000000001 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		BB0006022C00000000000001 /* Build configuration list for PBXNativeTarget "GameVaultCompanionIOS" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				BB0009032C00000000000001 /* Debug */,
+				BB0009042C00000000000001 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = BB0008012C00000000000001 /* Project object */;
+}
