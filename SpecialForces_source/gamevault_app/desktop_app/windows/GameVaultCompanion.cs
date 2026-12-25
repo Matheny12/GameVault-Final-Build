@@ -40,13 +40,19 @@ namespace GameVaultCompanion
             "audiodg","conhost","cmd","powershell","pwsh","WindowsTerminal","OpenConsole","wsl","wslhost",
             "wscript","cscript","chrome","msedge","firefox","brave","opera","vivaldi",
             "Discord","DiscordPTB","Slack","Teams","ms-teams","Spotify","obs64","obs32",
-            "steam","steamwebhelper","steamservice","GameOverlayUI","EpicGamesLauncher","EpicWebHelper",
-            "EOSOverlayRenderer-Win64-Shipping","EOSOverlayRenderer-Win32-Shipping",
-            "GalaxyClient","EADesktop","EALauncher","RiotClientServices","RiotClientUx",
-            "Battle.net","Agent","upc","XboxPcApp","GamingServices","GameBar","GameBarFTServer",
+            "steam","steamwebhelper","steamservice","steamerrorreporter","GameOverlayUI","GameOverlayUI64",
+            "EpicGamesLauncher","EpicWebHelper","EOSOverlayRenderer-Win64-Shipping","EOSOverlayRenderer-Win32-Shipping",
+            "GalaxyClient","EADesktop","EALauncher","EABackgroundService","Origin",
+            "RiotClientServices","RiotClientUx","Battle.net","Agent","upc","UbisoftConnect","UbisoftGameLauncher",
+            "XboxPcApp","GameLaunchHelper","GamingServices","GameBar","GameBarFTServer",
+            "MinecraftLauncher","PrismLauncher","ModrinthApp","CurseForge","ATLauncher","GDLauncher","MultiMC",
+            "itch","Playnite.DesktopApp","Playnite.FullscreenApp","Heroic","Lutris",
+            "RobloxPlayerLauncher","RobloxStudioBeta","RockstarLauncher","SocialClubHelper","BethesdaNetLauncher","wgc",
+            "UnrealCEFSubProcess","QtWebEngineProcess","CefSharp.BrowserSubprocess","msedgewebview2",
+            "CrashReportClient","UnityCrashHandler64","UnityCrashHandler32",
             "OneDrive","Dropbox","nvidia-smi","NVDisplay.Container","nvcontainer","RadeonSoftware",
             "Code","devenv","rider64","pycharm64","idea64","node","python","pythonw",
-            "crashpad_handler","EasyAntiCheat","EasyAntiCheat_EOS","BEService","BEService_x64",
+            "crashpad_handler","EasyAntiCheat","EasyAntiCheat_EOS","EasyAntiCheat_Launcher","BEService","BEService_x64",
             "GameVaultCompanion","GameVaultCompanion.vshost"
         };
 
@@ -2195,7 +2201,7 @@ namespace GameVaultCompanion
                             Process best = null; double bestScore = -1;
                             foreach (var p in procByPid.Values)
                             {
-                                if (GvConst.ExcludedProcs.Contains(p.ProcessName)) continue;
+                                if (GvConst.ExcludedProcs.Contains(p.ProcessName) || p.ProcessName.IndexOf("launcher", StringComparison.OrdinalIgnoreCase) >= 0) continue;
                                 string ep = getExe(p);
                                 if (!string.IsNullOrEmpty(ep) && ep.ToLowerInvariant().StartsWith(dirNorm))
                                 {
@@ -2262,7 +2268,7 @@ namespace GameVaultCompanion
             var helperRx = new Regex(@"crash|unins|redist|setup|updater|bugreporter|helper|webhelper|overlay|eoshost|epiconline|_be$|battleye|easyanticheat|anticheat", RegexOptions.IgnoreCase);
             foreach (var p in procByPid.Values)
             {
-                if (GvConst.ExcludedProcs.Contains(p.ProcessName)) continue;
+                if (GvConst.ExcludedProcs.Contains(p.ProcessName) || p.ProcessName.IndexOf("launcher", StringComparison.OrdinalIgnoreCase) >= 0) continue;
                 string ep = getExe(p);
                 if (string.IsNullOrEmpty(ep)) continue;
                 if (helperRx.IsMatch(Path.GetFileNameWithoutExtension(ep))) continue;
@@ -2285,15 +2291,14 @@ namespace GameVaultCompanion
                 return CollectMeta(bestDirProc, getTitles(bestDirProc), getExe(bestDirProc), getParent(bestDirProc), getCmd(bestDirProc), bestDirGame);
             }
 
-            // 4. Launcher parent / store path match
+            // 4. Store game install path match (never match launchers themselves)
             foreach (var p in procByPid.Values)
             {
-                if (GvConst.ExcludedProcs.Contains(p.ProcessName)) continue;
+                if (GvConst.ExcludedProcs.Contains(p.ProcessName) || p.ProcessName.IndexOf("launcher", StringComparison.OrdinalIgnoreCase) >= 0) continue;
                 string ep = getExe(p);
                 string pn = getParent(p);
                 bool fromDir = (!string.IsNullOrEmpty(ep) && Regex.IsMatch(ep, @"\\(XboxGames|steamapps\\common|EA Games|Origin Games|Riot Games)\\", RegexOptions.IgnoreCase));
-                bool fromLauncher = !string.IsNullOrEmpty(pn) && GvConst.LauncherProcs.Contains(pn);
-                if (fromDir || fromLauncher)
+                if (fromDir)
                 {
                     if (!string.IsNullOrEmpty(ep) && helperRx.IsMatch(Path.GetFileNameWithoutExtension(ep))) continue;
                     return CollectMeta(p, getTitles(p), ep, pn, getCmd(p), null);
@@ -2305,7 +2310,7 @@ namespace GameVaultCompanion
             {
                 foreach (var p in procByPid.Values)
                 {
-                    if (GvConst.ExcludedProcs.Contains(p.ProcessName)) continue;
+                    if (GvConst.ExcludedProcs.Contains(p.ProcessName) || p.ProcessName.IndexOf("launcher", StringComparison.OrdinalIgnoreCase) >= 0) continue;
                     var titles = getTitles(p);
                     foreach (string rt in titles)
                     {
@@ -2329,7 +2334,7 @@ namespace GameVaultCompanion
             // 6. Active 3D / GPU fallback (2-tick streak)
             foreach (var p in procByPid.Values)
             {
-                if (GvConst.ExcludedProcs.Contains(p.ProcessName)) continue;
+                if (GvConst.ExcludedProcs.Contains(p.ProcessName) || p.ProcessName.IndexOf("launcher", StringComparison.OrdinalIgnoreCase) >= 0) continue;
                 double gl = 0, fps = 0;
                 snap.GpuByPid.TryGetValue(p.Id, out gl);
                 fpsMap.TryGetValue(p.Id, out fps);
@@ -2350,6 +2355,10 @@ namespace GameVaultCompanion
     internal sealed class GvUiBridge
     {
         private readonly object _lock = new object();
+        public GvApiClient Api;
+        public string SelfPath;
+        public string RestartArgsAfterUpdate;
+        public Dictionary<string, object> RawOverview;
         public long LiveVersion = 0;
         public long OverviewVersion = 0;
         public string PublicUrl = GvConst.DefaultServerUrl;
@@ -2424,12 +2433,14 @@ namespace GameVaultCompanion
         }
 
         public void UpdateOverview(
+            Dictionary<string, object> rawOverview,
             string userName, string selectedRig, string identitiesText,
             List<string> rigChoices, List<string[]> libraryRows, List<string[]> installedRows,
             List<string[]> sessionRows, List<string[]> statRows, List<string[]> rigRows, List<string[]> friendRows)
         {
             lock (_lock)
             {
+                RawOverview = rawOverview;
                 if (!string.IsNullOrEmpty(userName)) UserName = userName;
                 SelectedRig = string.IsNullOrEmpty(selectedRig) ? "Auto (Active / Latest PC)" : selectedRig;
                 IdentitiesText = identitiesText ?? "No player identities synced yet.";
@@ -2479,6 +2490,11 @@ namespace GameVaultCompanion
                 rigRows = new List<string[]>(RigRows);
                 friendRows = new List<string[]>(FriendRows);
             }
+        }
+
+        public Dictionary<string, object> ReadRawOverview()
+        {
+            lock (_lock) { return RawOverview; }
         }
 
         public void RequestScan() { lock (_lock) { _scanRequested = true; } }
@@ -2874,6 +2890,63 @@ namespace GameVaultCompanion
         }
     }
 
+    internal static class GvModal
+    {
+        public static Form CreateDialog(string title, int width, int height)
+        {
+            return new Form
+            {
+                Text = title,
+                Size = new Size(width, height),
+                MinimumSize = new Size(width, height),
+                StartPosition = FormStartPosition.CenterParent,
+                FormBorderStyle = FormBorderStyle.FixedDialog,
+                MaximizeBox = false,
+                MinimizeBox = false,
+                BackColor = GvDarkTheme.Bg,
+                ForeColor = GvDarkTheme.Text,
+                Font = new Font("Segoe UI", 9f)
+            };
+        }
+
+        public static TextBox AddTextRow(Control host, ref int y, string label, string value, bool password = false)
+        {
+            host.Controls.Add(new Label { Left = 16, Top = y, Width = host.Width - 36, Height = 18, Text = label, ForeColor = GvDarkTheme.Muted, Font = new Font("Segoe UI", 8.5f, FontStyle.Bold) });
+            y += 20;
+            var tb = new TextBox
+            {
+                Left = 16, Top = y, Width = host.Width - 36, Height = 26,
+                BackColor = GvDarkTheme.Card2, ForeColor = Color.White, BorderStyle = BorderStyle.FixedSingle,
+                Text = value ?? "", UseSystemPasswordChar = password
+            };
+            host.Controls.Add(tb);
+            y += 34;
+            return tb;
+        }
+
+        public static ComboBox AddComboRow(Control host, ref int y, string label, IEnumerable<string> items, string selected)
+        {
+            host.Controls.Add(new Label { Left = 16, Top = y, Width = host.Width - 36, Height = 18, Text = label, ForeColor = GvDarkTheme.Muted, Font = new Font("Segoe UI", 8.5f, FontStyle.Bold) });
+            y += 20;
+            var cb = new ComboBox
+            {
+                Left = 16, Top = y, Width = host.Width - 36,
+                DropDownStyle = ComboBoxStyle.DropDownList,
+                BackColor = GvDarkTheme.Card2, ForeColor = Color.White, FlatStyle = FlatStyle.Flat
+            };
+            foreach (var it in items) cb.Items.Add(it);
+            if (!string.IsNullOrEmpty(selected))
+            {
+                int idx = cb.Items.IndexOf(selected);
+                if (idx >= 0) cb.SelectedIndex = idx;
+            }
+            if (cb.SelectedIndex < 0 && cb.Items.Count > 0) cb.SelectedIndex = 0;
+            host.Controls.Add(cb);
+            y += 34;
+            return cb;
+        }
+    }
+
     internal sealed class GvCompanionForm : Form
     {
         private readonly GvUiBridge _bridge;
@@ -2883,10 +2956,51 @@ namespace GameVaultCompanion
         private Label _lblHeaderMeta, _lblCloudBadge;
         private ComboBox _cboRig;
         private bool _suppressRigEvent = false;
+
+        // Dashboard controls
+        private Label _dashTotal, _dashCompRate, _dashAvgRat, _dashHours, _dashLongest, _dashBreakdown;
+        private DataGridView _dgDashGenres, _dgDashTop;
+
+        // Live Monitor controls
         private Label _lblBanner, _lblGameTitle, _lblGameSub;
         private Label _kpiFps, _kpiCpu, _kpiGpu, _kpiVram, _kpiTime;
-        private Label _lblSpecs, _lblReadiness, _lblIdentities, _lblSyncDetails;
-        private DataGridView _dgLiveStats, _dgLibrary, _dgInstalled, _dgSessions, _dgStats, _dgRigs, _dgFriends;
+        private Label _lblSpecs, _lblReadiness;
+        private DataGridView _dgLiveStats;
+
+        // Library controls
+        private TextBox _txtLibSearch;
+        private ComboBox _cboLibStatus, _cboLibPlat;
+        private DataGridView _dgLibrary, _dgInstalled;
+        private readonly List<Dictionary<string, object>> _libItems = new List<Dictionary<string, object>>();
+
+        // Sessions & Perf controls
+        private DataGridView _dgSessions, _dgPerf;
+        private readonly List<Dictionary<string, object>> _sessItems = new List<Dictionary<string, object>>();
+
+        // Stats & Watchers controls
+        private Label _lblIdentities;
+        private DataGridView _dgStats, _dgWatchers;
+        private readonly List<Dictionary<string, object>> _statItems = new List<Dictionary<string, object>>();
+        private readonly List<Dictionary<string, object>> _watcherItems = new List<Dictionary<string, object>>();
+
+        // Catalog controls
+        private ComboBox _cboCatTab;
+        private TextBox _txtCatSearch;
+        private DataGridView _dgCatalog;
+        private readonly List<Dictionary<string, object>> _catItems = new List<Dictionary<string, object>>();
+
+        // Friends & Peers controls
+        private DataGridView _dgFriends, _dgPeers;
+        private readonly List<Dictionary<string, object>> _friendItems = new List<Dictionary<string, object>>();
+        private readonly List<Dictionary<string, object>> _peerItems = new List<Dictionary<string, object>>();
+
+        // Account & PCs controls
+        private Label _lblProfileSummary, _lblSyncDetails;
+        private DataGridView _dgRigs, _dgIdentities, _dgRules, _dgLogins;
+        private readonly List<Dictionary<string, object>> _rigItems = new List<Dictionary<string, object>>();
+        private readonly List<Dictionary<string, object>> _identityItems = new List<Dictionary<string, object>>();
+        private readonly List<Dictionary<string, object>> _ruleItems = new List<Dictionary<string, object>>();
+
         private DateTime _pendingRigUntil = DateTime.MinValue;
         private string _pendingRigTarget = null;
 
@@ -2896,10 +3010,10 @@ namespace GameVaultCompanion
             _toggleOverlay = toggleOverlay;
             _openWeb = openWeb;
 
-            Text = "GameVault Desktop Companion - Live Monitor";
+            Text = "GameVault Desktop Companion";
             Icon = appIcon;
-            Size = new Size(1020, 680);
-            MinimumSize = new Size(780, 520);
+            Size = new Size(1120, 740);
+            MinimumSize = new Size(880, 580);
             StartPosition = FormStartPosition.CenterScreen;
             BackColor = GvDarkTheme.Bg;
             ForeColor = GvDarkTheme.Text;
@@ -2918,16 +3032,51 @@ namespace GameVaultCompanion
             return p;
         }
 
-        private void MakeKpi(TableLayoutPanel host, int col, string caption, out Label valLbl)
+        private void MakeKpi(TableLayoutPanel host, int col, string caption, out Label valLbl, int totalCols = 5)
         {
             var p = MakeCardPanel(10);
             p.Dock = DockStyle.Fill;
-            p.Margin = new Padding(0, 0, col < 4 ? 8 : 0, 0);
+            p.Margin = new Padding(0, 0, col < (totalCols - 1) ? 8 : 0, 0);
             valLbl = new Label { Dock = DockStyle.Top, Height = 28, Font = new Font("Segoe UI", 14f, FontStyle.Bold), ForeColor = col == 0 ? GvDarkTheme.Accent : Color.White, Text = "-" };
             var lbl = new Label { Dock = DockStyle.Bottom, Height = 18, Font = new Font("Segoe UI", 8f), ForeColor = GvDarkTheme.Muted, Text = caption };
             p.Controls.Add(valLbl);
             p.Controls.Add(lbl);
             host.Controls.Add(p, col, 0);
+        }
+
+        private bool ApiAction(string method, string path, object body, string okMsg)
+        {
+            if (_bridge.Api == null)
+            {
+                MessageBox.Show(this, "API client is not initialized yet.", "GameVault", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return false;
+            }
+            Cursor = Cursors.WaitCursor;
+            try
+            {
+                var res = _bridge.Api.Request(method, path, body);
+                if (res == null || !GvJson.Bool(res, "ok"))
+                {
+                    string err = res != null ? GvJson.Str(res, "error") : "Request failed (server unreachable).";
+                    if (string.IsNullOrEmpty(err)) err = "Operation failed.";
+                    MessageBox.Show(this, err, "GameVault", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    return false;
+                }
+                _bridge.RequestRefresh();
+                if (!string.IsNullOrEmpty(okMsg))
+                {
+                    MessageBox.Show(this, okMsg, "GameVault", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                }
+                return true;
+            }
+            finally { Cursor = Cursors.Default; }
+        }
+
+        private int SelectedIndex(DataGridView g, int count)
+        {
+            if (g.SelectedRows.Count == 0) return -1;
+            int idx = g.SelectedRows[0].Index;
+            return (idx >= 0 && idx < count) ? idx : -1;
         }
 
         private void BuildLayout()
@@ -2944,7 +3093,7 @@ namespace GameVaultCompanion
             var swLbl = new Label { Text = "Tracked PC:", AutoSize = true, ForeColor = GvDarkTheme.Muted, Font = new Font("Segoe UI", 9f, FontStyle.Bold), Margin = new Padding(0, 6, 6, 0) };
             _cboRig = new ComboBox
             {
-                DropDownStyle = ComboBoxStyle.DropDownList, Width = 230, BackColor = GvDarkTheme.Bg, ForeColor = Color.White,
+                DropDownStyle = ComboBoxStyle.DropDownList, Width = 220, BackColor = GvDarkTheme.Bg, ForeColor = Color.White,
                 FlatStyle = FlatStyle.Flat, Margin = new Padding(0, 3, 10, 0)
             };
             _cboRig.Items.Add("Auto (Active / Latest PC)");
@@ -2966,16 +3115,50 @@ namespace GameVaultCompanion
             btnRefresh.Click += delegate { _bridge.RequestRefresh(); };
             var btnWeb = GvDarkTheme.MakeBtn("Open Web App", false);
             btnWeb.Click += delegate { if (_openWeb != null) _openWeb(); };
+            var btnUpdate = GvDarkTheme.MakeBtn("Check Updates", false);
+            btnUpdate.Click += delegate { CheckForUpdatesFromSite(); };
             var btnAccount = GvDarkTheme.MakeBtn("Switch Account", false);
             btnAccount.Click += delegate { _bridge.RequestSwitchAccount(); };
 
-            row2.Controls.AddRange(new Control[] { swLbl, _cboRig, btnOverlay, btnScan, btnRefresh, btnWeb, btnAccount });
+            row2.Controls.AddRange(new Control[] { swLbl, _cboRig, btnOverlay, btnScan, btnRefresh, btnWeb, btnUpdate, btnAccount });
             topBar.Controls.Add(row1);
             topBar.Controls.Add(row2);
 
-            var tabs = new TabControl { Dock = DockStyle.Fill, Font = new Font("Segoe UI", 9.5f, FontStyle.Bold), Padding = new Point(12, 6) };
+            var tabs = new TabControl { Dock = DockStyle.Fill, Font = new Font("Segoe UI", 9f, FontStyle.Bold), Padding = new Point(10, 6) };
 
-            // Tab 1: Live Monitor
+            // 1. Dashboard Tab
+            var tDash = new TabPage("Dashboard") { BackColor = GvDarkTheme.Bg, Padding = new Padding(12) };
+            var dashKpis = new TableLayoutPanel { Dock = DockStyle.Top, Height = 76, ColumnCount = 5, RowCount = 1 };
+            for (int i = 0; i < 5; i++) dashKpis.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 20f));
+            MakeKpi(dashKpis, 0, "Total Titles", out _dashTotal);
+            MakeKpi(dashKpis, 1, "Completion Rate", out _dashCompRate);
+            MakeKpi(dashKpis, 2, "Avg Rating (1-10)", out _dashAvgRat);
+            MakeKpi(dashKpis, 3, "Total Hours Played", out _dashHours);
+            MakeKpi(dashKpis, 4, "Longest Played", out _dashLongest);
+
+            var dashStatusCard = MakeCardPanel(10); dashStatusCard.Dock = DockStyle.Top; dashStatusCard.Height = 46;
+            _dashBreakdown = new Label { Dock = DockStyle.Fill, Font = new Font("Segoe UI", 9.5f, FontStyle.Bold), ForeColor = GvDarkTheme.Muted, Text = "Loading library breakdown..." };
+            dashStatusCard.Controls.Add(_dashBreakdown);
+
+            var dashSplit = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, Padding = new Padding(0, 10, 0, 0) };
+            dashSplit.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 45f));
+            dashSplit.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 55f));
+            var genreCard = MakeCardPanel(10); genreCard.Dock = DockStyle.Fill; genreCard.Margin = new Padding(0, 0, 8, 0);
+            genreCard.Controls.Add(new Label { Dock = DockStyle.Top, Height = 24, Font = new Font("Segoe UI", 10f, FontStyle.Bold), ForeColor = Color.White, Text = "Playtime by Primary Genre" });
+            _dgDashGenres = GvDarkTheme.MakeGrid(new string[] { "Genre", "Titles", "Hours" }, new int[] { 50, 22, 28 });
+            genreCard.Controls.Add(_dgDashGenres);
+            _dgDashGenres.BringToFront();
+
+            var topCard = MakeCardPanel(10); topCard.Dock = DockStyle.Fill;
+            topCard.Controls.Add(new Label { Dock = DockStyle.Top, Height = 24, Font = new Font("Segoe UI", 10f, FontStyle.Bold), ForeColor = Color.White, Text = "Most Played Games" });
+            _dgDashTop = GvDarkTheme.MakeGrid(new string[] { "Title", "Status", "Hours", "Done" }, new int[] { 46, 20, 17, 17 });
+            topCard.Controls.Add(_dgDashTop);
+            _dgDashTop.BringToFront();
+            dashSplit.Controls.Add(genreCard, 0, 0);
+            dashSplit.Controls.Add(topCard, 1, 0);
+            tDash.Controls.AddRange(new Control[] { dashSplit, dashStatusCard, dashKpis });
+
+            // 2. Live Monitor Tab
             var tLive = new TabPage("Live Monitor") { BackColor = GvDarkTheme.Bg, Padding = new Padding(12) };
             var liveBannerCard = MakeCardPanel(14); liveBannerCard.Dock = DockStyle.Top; liveBannerCard.Height = 104;
             _lblBanner = new Label { Dock = DockStyle.Top, Height = 20, Font = new Font("Segoe UI", 9f, FontStyle.Bold), ForeColor = GvDarkTheme.Green };
@@ -2994,13 +3177,11 @@ namespace GameVaultCompanion
             var midSplit = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, Padding = new Padding(0, 10, 0, 0) };
             midSplit.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 46f));
             midSplit.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 54f));
-
             var specsCard = MakeCardPanel(12); specsCard.Dock = DockStyle.Fill; specsCard.Margin = new Padding(0, 0, 8, 0);
             var specsTitle = new Label { Dock = DockStyle.Top, Height = 24, Font = new Font("Segoe UI", 10f, FontStyle.Bold), ForeColor = Color.White, Text = "Tracked PC Hardware & Readiness" };
             _lblSpecs = new Label { Dock = DockStyle.Top, Height = 140, Font = new Font("Segoe UI", 9f), ForeColor = GvDarkTheme.Text };
             _lblReadiness = new Label { Dock = DockStyle.Fill, Font = new Font("Segoe UI", 9f), ForeColor = GvDarkTheme.Green };
             specsCard.Controls.AddRange(new Control[] { _lblReadiness, _lblSpecs, specsTitle });
-
             var liveStatCard = MakeCardPanel(10); liveStatCard.Dock = DockStyle.Fill;
             var lsTitle = new Label { Dock = DockStyle.Top, Height = 24, Font = new Font("Segoe UI", 10f, FontStyle.Bold), ForeColor = Color.White, Text = "Live Telemetry & In-Game Stats" };
             _dgLiveStats = GvDarkTheme.MakeGrid(new string[] { "Stat", "Value", "Unit", "Category" }, new int[] { 35, 30, 15, 20 });
@@ -3009,12 +3190,37 @@ namespace GameVaultCompanion
             midSplit.Controls.Add(liveStatCard, 1, 0);
             tLive.Controls.AddRange(new Control[] { midSplit, kpiRow, liveBannerCard });
 
-            // Tab 2: Library & Installed
+            // 3. Library & Games Tab
             var tLib = new TabPage("Library & Games") { BackColor = GvDarkTheme.Bg, Padding = new Padding(10) };
-            var libSplit = new SplitContainer { Dock = DockStyle.Fill, Orientation = Orientation.Horizontal, SplitterDistance = 260 };
+            var libBar = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 38, BackColor = GvDarkTheme.Card, Padding = new Padding(6, 4, 6, 4) };
+            _txtLibSearch = new TextBox { Width = 170, BackColor = GvDarkTheme.Bg, ForeColor = Color.White, BorderStyle = BorderStyle.FixedSingle, Margin = new Padding(0, 4, 8, 0) };
+            _txtLibSearch.TextChanged += delegate { RefreshFilteredLibrary(); };
+            _cboLibStatus = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 115, BackColor = GvDarkTheme.Bg, ForeColor = Color.White, FlatStyle = FlatStyle.Flat, Margin = new Padding(0, 3, 8, 0) };
+            _cboLibStatus.Items.AddRange(new object[] { "All Statuses", "Playing", "Backlog", "Completed", "Dropped", "Unfinished" });
+            _cboLibStatus.SelectedIndex = 0;
+            _cboLibStatus.SelectedIndexChanged += delegate { RefreshFilteredLibrary(); };
+            _cboLibPlat = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 125, BackColor = GvDarkTheme.Bg, ForeColor = Color.White, FlatStyle = FlatStyle.Flat, Margin = new Padding(0, 3, 12, 0) };
+            _cboLibPlat.Items.Add("All Platforms");
+            _cboLibPlat.SelectedIndex = 0;
+            _cboLibPlat.SelectedIndexChanged += delegate { RefreshFilteredLibrary(); };
+            var btnLibAdd = GvDarkTheme.MakeBtn("+ Add to Library", true);
+            btnLibAdd.Click += delegate { ShowAddLibraryDialog(); };
+            var btnLibEdit = GvDarkTheme.MakeBtn("Edit Status/Rating", false);
+            btnLibEdit.Click += delegate { ShowEditLibraryDialog(); };
+            var btnLibDetail = GvDarkTheme.MakeBtn("Entry Details", false);
+            btnLibDetail.Click += delegate { ShowLibraryDetailDialog(); };
+            var btnLibDel = GvDarkTheme.MakeBtn("Remove", false);
+            btnLibDel.Click += delegate { DeleteSelectedLibrary(); };
+            libBar.Controls.AddRange(new Control[] {
+                new Label { Text = "Filter:", AutoSize = true, ForeColor = GvDarkTheme.Muted, Margin = new Padding(0, 7, 4, 0) },
+                _txtLibSearch, _cboLibStatus, _cboLibPlat, btnLibAdd, btnLibEdit, btnLibDetail, btnLibDel
+            });
+
+            var libSplit = new SplitContainer { Dock = DockStyle.Fill, Orientation = Orientation.Horizontal, SplitterDistance = 270 };
             var libCard = MakeCardPanel(8); libCard.Dock = DockStyle.Fill;
-            var libHead = new Label { Dock = DockStyle.Top, Height = 22, ForeColor = Color.White, Text = "Your GameVault Cloud Library" };
+            var libHead = new Label { Dock = DockStyle.Top, Height = 22, ForeColor = Color.White, Text = "Your GameVault Cloud Library (double-click for details)" };
             _dgLibrary = GvDarkTheme.MakeGrid(new string[] { "Title", "Status", "Hours", "Done", "Store", "Platform", "Rating" }, new int[] { 30, 13, 10, 10, 14, 13, 10 });
+            _dgLibrary.DoubleClick += delegate { ShowLibraryDetailDialog(); };
             libCard.Controls.AddRange(new Control[] { _dgLibrary, libHead });
             var instCard = MakeCardPanel(8); instCard.Dock = DockStyle.Fill;
             var instHead = new Label { Dock = DockStyle.Top, Height = 22, ForeColor = Color.White, Text = "Installed PC Games Detected" };
@@ -3022,36 +3228,181 @@ namespace GameVaultCompanion
             instCard.Controls.AddRange(new Control[] { _dgInstalled, instHead });
             libSplit.Panel1.Controls.Add(libCard);
             libSplit.Panel2.Controls.Add(instCard);
-            tLib.Controls.Add(libSplit);
+            tLib.Controls.AddRange(new Control[] { libSplit, libBar });
 
-            // Tab 3: Sessions
-            var tSess = new TabPage("Sessions & FPS") { BackColor = GvDarkTheme.Bg, Padding = new Padding(10) };
+            // 4. Sessions & Performance Tab
+            var tSess = new TabPage("Sessions & Perf") { BackColor = GvDarkTheme.Bg, Padding = new Padding(10) };
+            var sessBar = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 38, BackColor = GvDarkTheme.Card, Padding = new Padding(6, 4, 6, 4) };
+            var btnSessAdd = GvDarkTheme.MakeBtn("+ Log Manual Session", true);
+            btnSessAdd.Click += delegate { ShowLogSessionDialog(); };
+            var btnSessDel = GvDarkTheme.MakeBtn("Delete Selected Session", false);
+            btnSessDel.Click += delegate { DeleteSelectedSession(); };
+            sessBar.Controls.AddRange(new Control[] { btnSessAdd, btnSessDel });
+
+            var sessSplit = new SplitContainer { Dock = DockStyle.Fill, Orientation = Orientation.Horizontal, SplitterDistance = 260 };
+            var sessCard = MakeCardPanel(8); sessCard.Dock = DockStyle.Fill;
+            var sessHead = new Label { Dock = DockStyle.Top, Height = 22, ForeColor = Color.White, Text = "Recent Play Sessions" };
             _dgSessions = GvDarkTheme.MakeGrid(new string[] { "Game", "Started", "Min", "Avg FPS", "CPU %", "GPU %", "VRAM MB", "Preset", "PC / Rig", "Player" }, new int[] { 20, 13, 7, 9, 8, 8, 9, 9, 10, 7 });
-            tSess.Controls.Add(_dgSessions);
+            sessCard.Controls.AddRange(new Control[] { _dgSessions, sessHead });
+            var perfCard = MakeCardPanel(8); perfCard.Dock = DockStyle.Fill;
+            var perfHead = new Label { Dock = DockStyle.Top, Height = 22, ForeColor = Color.White, Text = "Per-Rig Performance & Bottleneck Analysis (F6)" };
+            _dgPerf = GvDarkTheme.MakeGrid(new string[] { "PC / Rig", "Game", "Sessions", "Avg FPS", "CPU %", "GPU %", "Peak VRAM", "Bottleneck Verdict" }, new int[] { 15, 23, 8, 10, 9, 9, 11, 15 });
+            perfCard.Controls.AddRange(new Control[] { _dgPerf, perfHead });
+            sessSplit.Panel1.Controls.Add(sessCard);
+            sessSplit.Panel2.Controls.Add(perfCard);
+            tSess.Controls.AddRange(new Control[] { sessSplit, sessBar });
 
-            // Tab 4: Player Stats
+            // 5. Player Stats & Watchers Tab
             var tStats = new TabPage("Player Stats") { BackColor = GvDarkTheme.Bg, Padding = new Padding(10) };
-            _lblIdentities = new Label { Dock = DockStyle.Top, Height = 32, ForeColor = GvDarkTheme.Muted, Font = new Font("Segoe UI", 9f) };
+            var statBar = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 38, BackColor = GvDarkTheme.Card, Padding = new Padding(6, 4, 6, 4) };
+            var btnStatAdd = GvDarkTheme.MakeBtn("+ Add Stat", true);
+            btnStatAdd.Click += delegate { ShowAddStatDialog(); };
+            var btnStatLookup = GvDarkTheme.MakeBtn("Online API Lookup", false);
+            btnStatLookup.Click += delegate { ShowOnlineLookupDialog(); };
+            var btnStatDel = GvDarkTheme.MakeBtn("Delete Stat", false);
+            btnStatDel.Click += delegate { DeleteSelectedStat(); };
+            var btnWatchAdd = GvDarkTheme.MakeBtn("+ Add Auto-Watcher", false);
+            btnWatchAdd.Click += delegate { ShowAddWatcherDialog(); };
+            var btnWatchDel = GvDarkTheme.MakeBtn("Delete Watcher", false);
+            btnWatchDel.Click += delegate { DeleteSelectedWatcher(); };
+            statBar.Controls.AddRange(new Control[] { btnStatAdd, btnStatLookup, btnStatDel, btnWatchAdd, btnWatchDel });
+
+            _lblIdentities = new Label { Dock = DockStyle.Top, Height = 26, ForeColor = GvDarkTheme.Muted, Font = new Font("Segoe UI", 8.5f), Padding = new Padding(2, 4, 0, 0) };
+            var statSplit = new SplitContainer { Dock = DockStyle.Fill, Orientation = Orientation.Horizontal, SplitterDistance = 280 };
+            var stCard = MakeCardPanel(8); stCard.Dock = DockStyle.Fill;
             _dgStats = GvDarkTheme.MakeGrid(new string[] { "Game", "Player", "Category", "Stat", "Value", "Unit", "Source" }, new int[] { 20, 14, 12, 22, 14, 8, 10 });
-            tStats.Controls.AddRange(new Control[] { _dgStats, _lblIdentities });
+            stCard.Controls.Add(_dgStats);
+            var wtCard = MakeCardPanel(8); wtCard.Dock = DockStyle.Fill;
+            var wtHead = new Label { Dock = DockStyle.Top, Height = 22, ForeColor = Color.White, Text = "Automated Stat Watchers (Save / Registry / HTTP)" };
+            _dgWatchers = GvDarkTheme.MakeGrid(new string[] { "Game", "Stat Label", "Type", "Target", "Extractor", "Category" }, new int[] { 16, 18, 12, 24, 18, 12 });
+            wtCard.Controls.AddRange(new Control[] { _dgWatchers, wtHead });
+            statSplit.Panel1.Controls.Add(stCard);
+            statSplit.Panel2.Controls.Add(wtCard);
+            tStats.Controls.AddRange(new Control[] { statSplit, _lblIdentities, statBar });
 
-            // Tab 5: PCs & Auto-Sync
-            var tRigs = new TabPage("PCs & Auto-Sync") { BackColor = GvDarkTheme.Bg, Padding = new Padding(10) };
-            var syncTop = MakeCardPanel(10); syncTop.Dock = DockStyle.Top; syncTop.Height = 80;
-            _lblSyncDetails = new Label { Dock = DockStyle.Left, Width = 680, ForeColor = GvDarkTheme.Text, Font = new Font("Segoe UI", 9f) };
+            // 6. Catalog Tab
+            var tCat = new TabPage("Catalog") { BackColor = GvDarkTheme.Bg, Padding = new Padding(10) };
+            var catBar = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 38, BackColor = GvDarkTheme.Card, Padding = new Padding(6, 4, 6, 4) };
+            _cboCatTab = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 135, BackColor = GvDarkTheme.Bg, ForeColor = Color.White, FlatStyle = FlatStyle.Flat, Margin = new Padding(0, 3, 8, 0) };
+            _cboCatTab.Items.AddRange(new object[] { "Games", "Developers", "Genres", "Platforms" });
+            _cboCatTab.SelectedIndex = 0;
+            _cboCatTab.SelectedIndexChanged += delegate { RefreshCatalogGrid(); };
+            _txtCatSearch = new TextBox { Width = 180, BackColor = GvDarkTheme.Bg, ForeColor = Color.White, BorderStyle = BorderStyle.FixedSingle, Margin = new Padding(0, 4, 8, 0) };
+            _txtCatSearch.TextChanged += delegate { RefreshCatalogGrid(); };
+            var btnCatAdd = GvDarkTheme.MakeBtn("+ Add Item", true);
+            btnCatAdd.Click += delegate { ShowAddCatalogDialog(); };
+            var btnCatDel = GvDarkTheme.MakeBtn("Delete Selected", false);
+            btnCatDel.Click += delegate { DeleteSelectedCatalog(); };
+            catBar.Controls.AddRange(new Control[] {
+                new Label { Text = "Section:", AutoSize = true, ForeColor = GvDarkTheme.Muted, Margin = new Padding(0, 7, 4, 0) },
+                _cboCatTab,
+                new Label { Text = "Search:", AutoSize = true, ForeColor = GvDarkTheme.Muted, Margin = new Padding(4, 7, 4, 0) },
+                _txtCatSearch, btnCatAdd, btnCatDel
+            });
+            var catCard = MakeCardPanel(8); catCard.Dock = DockStyle.Fill;
+            _dgCatalog = GvDarkTheme.MakeGrid(new string[] { "Title", "Type", "Developer", "Year", "Est. Hours", "Genres", "Owners" }, new int[] { 25, 9, 18, 8, 10, 20, 10 });
+            catCard.Controls.Add(_dgCatalog);
+            tCat.Controls.AddRange(new Control[] { catCard, catBar });
+
+            // 7. Friends & Peers Tab
+            var tFriends = new TabPage("Friends & Peers") { BackColor = GvDarkTheme.Bg, Padding = new Padding(10) };
+            var frBar = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 38, BackColor = GvDarkTheme.Card, Padding = new Padding(6, 4, 6, 4) };
+            var btnFrAdd = GvDarkTheme.MakeBtn("+ Add Friend", true);
+            btnFrAdd.Click += delegate { ShowAddFriendDialog(); };
+            var btnFrView = GvDarkTheme.MakeBtn("View Profile / Accept", false);
+            btnFrView.Click += delegate { ViewOrAcceptFriend(); };
+            var btnFrDel = GvDarkTheme.MakeBtn("Remove Friend", false);
+            btnFrDel.Click += delegate { RemoveSelectedFriend(); };
+            var btnPeerAdd = GvDarkTheme.MakeBtn("+ Tag Teammate", false);
+            btnPeerAdd.Click += delegate { ShowAddPeerDialog(); };
+            var btnPeerDel = GvDarkTheme.MakeBtn("Remove Peer", false);
+            btnPeerDel.Click += delegate { DeleteSelectedPeer(); };
+            frBar.Controls.AddRange(new Control[] { btnFrAdd, btnFrView, btnFrDel, btnPeerAdd, btnPeerDel });
+
+            var frSplit = new SplitContainer { Dock = DockStyle.Fill, Orientation = Orientation.Horizontal, SplitterDistance = 240 };
+            var frCard = MakeCardPanel(8); frCard.Dock = DockStyle.Fill;
+            var frHead = new Label { Dock = DockStyle.Top, Height = 22, ForeColor = Color.White, Text = "Friends List & Requests" };
+            _dgFriends = GvDarkTheme.MakeGrid(new string[] { "Friend", "Status", "Handles", "Games", "Total Hours" }, new int[] { 24, 16, 28, 14, 18 });
+            frCard.Controls.AddRange(new Control[] { _dgFriends, frHead });
+            var peerCard = MakeCardPanel(8); peerCard.Dock = DockStyle.Fill;
+            var peerHead = new Label { Dock = DockStyle.Top, Height = 22, ForeColor = Color.White, Text = "Detected Multiplayer Teammates (SESSION_PEER)" };
+            _dgPeers = GvDarkTheme.MakeGrid(new string[] { "Teammate", "Game", "Store", "Source", "Matched User" }, new int[] { 22, 24, 14, 16, 24 });
+            peerCard.Controls.AddRange(new Control[] { _dgPeers, peerHead });
+            frSplit.Panel1.Controls.Add(frCard);
+            frSplit.Panel2.Controls.Add(peerCard);
+            tFriends.Controls.AddRange(new Control[] { frSplit, frBar });
+
+            // 8. Account & PCs Tab
+            var tRigs = new TabPage("Account & PCs") { BackColor = GvDarkTheme.Bg, Padding = new Padding(10) };
+            var acctTop = new TableLayoutPanel { Dock = DockStyle.Top, Height = 92, ColumnCount = 2, RowCount = 1 };
+            acctTop.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 44f));
+            acctTop.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 56f));
+
+            var profCard = MakeCardPanel(10); profCard.Dock = DockStyle.Fill; profCard.Margin = new Padding(0, 0, 8, 0);
+            _lblProfileSummary = new Label { Dock = DockStyle.Top, Height = 34, ForeColor = GvDarkTheme.Text, Font = new Font("Segoe UI", 9f) };
+            var profBtns = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 34, WrapContents = false };
+            var btnEditProf = GvDarkTheme.MakeBtn("Edit Profile", true);
+            btnEditProf.Click += delegate { ShowEditProfileDialog(); };
+            var btnPass = GvDarkTheme.MakeBtn("Change Password", false);
+            btnPass.Click += delegate { ShowChangePasswordDialog(); };
+            profBtns.Controls.AddRange(new Control[] { btnEditProf, btnPass });
+            profCard.Controls.AddRange(new Control[] { profBtns, _lblProfileSummary });
+
+            var syncTop = MakeCardPanel(10); syncTop.Dock = DockStyle.Fill;
+            _lblSyncDetails = new Label { Dock = DockStyle.Fill, ForeColor = GvDarkTheme.Text, Font = new Font("Segoe UI", 8.5f) };
+            var syncBtns = new FlowLayoutPanel { Dock = DockStyle.Right, Width = 190, FlowDirection = FlowDirection.TopDown, WrapContents = false };
             var btnRepair = GvDarkTheme.MakeBtn("Enable Windows Auto-Start", true);
-            btnRepair.Dock = DockStyle.Right;
             btnRepair.Click += delegate { _bridge.RequestRepairStartup(); };
-            syncTop.Controls.AddRange(new Control[] { _lblSyncDetails, btnRepair });
+            var btnSyncUpdate = GvDarkTheme.MakeBtn("Grab Site Update Now", false);
+            btnSyncUpdate.Click += delegate { CheckForUpdatesFromSite(); };
+            syncBtns.Controls.AddRange(new Control[] { btnRepair, btnSyncUpdate });
+            syncTop.Controls.AddRange(new Control[] { _lblSyncDetails, syncBtns });
+
+            acctTop.Controls.Add(profCard, 0, 0);
+            acctTop.Controls.Add(syncTop, 1, 0);
+
+            var subAcctTabs = new TabControl { Dock = DockStyle.Fill, Font = new Font("Segoe UI", 9f, FontStyle.Bold), Padding = new Point(8, 4) };
+            var stRigs = new TabPage("Hardware Rigs") { BackColor = GvDarkTheme.Bg, Padding = new Padding(8) };
+            var rigBar = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 36, BackColor = GvDarkTheme.Card, Padding = new Padding(4) };
+            var btnRigAdd = GvDarkTheme.MakeBtn("+ Add Rig", true);
+            btnRigAdd.Click += delegate { ShowRigDialog(false); };
+            var btnRigEdit = GvDarkTheme.MakeBtn("Edit Rig", false);
+            btnRigEdit.Click += delegate { ShowRigDialog(true); };
+            var btnRigDel = GvDarkTheme.MakeBtn("Delete Rig", false);
+            btnRigDel.Click += delegate { DeleteSelectedRig(); };
+            rigBar.Controls.AddRange(new Control[] { btnRigAdd, btnRigEdit, btnRigDel });
             _dgRigs = GvDarkTheme.MakeGrid(new string[] { "PC / Rig Name", "CPU", "GPU", "RAM", "Resolutions", "Sessions", "Status" }, new int[] { 18, 22, 22, 7, 13, 8, 10 });
-            tRigs.Controls.AddRange(new Control[] { _dgRigs, syncTop });
+            stRigs.Controls.AddRange(new Control[] { _dgRigs, rigBar });
 
-            // Tab 6: Friends
-            var tFriends = new TabPage("Friends") { BackColor = GvDarkTheme.Bg, Padding = new Padding(10) };
-            _dgFriends = GvDarkTheme.MakeGrid(new string[] { "Friend", "Status", "Games in Library", "Total Hours" }, new int[] { 35, 25, 20, 20 });
-            tFriends.Controls.Add(_dgFriends);
+            var stIds = new TabPage("Player Identities") { BackColor = GvDarkTheme.Bg, Padding = new Padding(8) };
+            var idBar = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 36, BackColor = GvDarkTheme.Card, Padding = new Padding(4) };
+            var btnIdAdd = GvDarkTheme.MakeBtn("+ Link Handle", true);
+            btnIdAdd.Click += delegate { ShowAddIdentityDialog(); };
+            var btnIdDel = GvDarkTheme.MakeBtn("Remove Handle", false);
+            btnIdDel.Click += delegate { DeleteSelectedIdentity(); };
+            idBar.Controls.AddRange(new Control[] { btnIdAdd, btnIdDel });
+            _dgIdentities = GvDarkTheme.MakeGrid(new string[] { "Platform", "Player Name", "External ID", "Source" }, new int[] { 24, 30, 28, 18 });
+            stIds.Controls.AddRange(new Control[] { _dgIdentities, idBar });
 
-            tabs.TabPages.AddRange(new TabPage[] { tLive, tLib, tSess, tStats, tRigs, tFriends });
+            var stRules = new TabPage("Custom Process Rules") { BackColor = GvDarkTheme.Bg, Padding = new Padding(8) };
+            var ruleBar = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 36, BackColor = GvDarkTheme.Card, Padding = new Padding(4) };
+            var btnRuleAdd = GvDarkTheme.MakeBtn("+ Add Exe Rule", true);
+            btnRuleAdd.Click += delegate { ShowAddRuleDialog(); };
+            var btnRuleDel = GvDarkTheme.MakeBtn("Delete Rule", false);
+            btnRuleDel.Click += delegate { DeleteSelectedRule(); };
+            ruleBar.Controls.AddRange(new Control[] { btnRuleAdd, btnRuleDel });
+            _dgRules = GvDarkTheme.MakeGrid(new string[] { "Executable", "Window Match", "Game Title", "Developer", "Genre", "Store", "Preset" }, new int[] { 16, 15, 22, 15, 11, 11, 10 });
+            stRules.Controls.AddRange(new Control[] { _dgRules, ruleBar });
+
+            var stLogins = new TabPage("Login History") { BackColor = GvDarkTheme.Bg, Padding = new Padding(8) };
+            _dgLogins = GvDarkTheme.MakeGrid(new string[] { "Timestamp", "PC / Rig", "Active" }, new int[] { 40, 40, 20 });
+            stLogins.Controls.Add(_dgLogins);
+
+            subAcctTabs.TabPages.AddRange(new TabPage[] { stRigs, stIds, stRules, stLogins });
+            tRigs.Controls.AddRange(new Control[] { subAcctTabs, acctTop });
+
+            tabs.TabPages.AddRange(new TabPage[] { tDash, tLive, tLib, tSess, tStats, tCat, tFriends, tRigs });
+            tabs.SelectedTab = tLive;
             Controls.AddRange(new Control[] { tabs, topBar });
         }
 
@@ -3076,8 +3427,8 @@ namespace GameVaultCompanion
             _lblSpecs.Text = specs;
             _lblReadiness.Text = readiness;
             _lblSyncDetails.Text = string.Format(
-                "Cloud Server: {0}    |    Companion v{4} (Auto-Update Active)\nWindows Auto-Start on Sign-In: {1}    |    Tracked View: {2}\nPending Offline Sessions Queued: {3}",
-                publicUrl, startupEnabled ? "Enabled (Native GameVaultCompanion.exe auto-starts at logon)" : "Not Registered Yet (click button at right)",
+                "Cloud Server: {0}  |  Companion v{4}\nAuto-Start: {1}\nTracked View: {2}  |  Offline Queue: {3}",
+                publicUrl, startupEnabled ? "Enabled at Windows logon" : "Not registered yet",
                 selectedRig, pendingQueue, GvConst.AppVersion);
             GvDarkTheme.PopulateGrid(_dgLiveStats, liveStats);
         }
@@ -3113,12 +3464,938 @@ namespace GameVaultCompanion
                 }
             }
             finally { _suppressRigEvent = false; }
-            GvDarkTheme.PopulateGrid(_dgLibrary, libraryRows);
+
             GvDarkTheme.PopulateGrid(_dgInstalled, installedRows);
-            GvDarkTheme.PopulateGrid(_dgSessions, sessionRows);
-            GvDarkTheme.PopulateGrid(_dgStats, statRows);
             GvDarkTheme.PopulateGrid(_dgRigs, rigRows);
-            GvDarkTheme.PopulateGrid(_dgFriends, friendRows);
+
+            var ov = _bridge.ReadRawOverview();
+            if (ov == null)
+            {
+                GvDarkTheme.PopulateGrid(_dgLibrary, libraryRows);
+                GvDarkTheme.PopulateGrid(_dgSessions, sessionRows);
+                GvDarkTheme.PopulateGrid(_dgStats, statRows);
+                GvDarkTheme.PopulateGrid(_dgFriends, friendRows);
+                return;
+            }
+
+            // Dashboard
+            var dash = GvJson.Dict(ov, "dashboard");
+            if (dash != null)
+            {
+                _dashTotal.Text = GvJson.Int(dash, "total_entries", 0).ToString();
+                _dashCompRate.Text = string.Format("{0:0.0}%", GvJson.Dbl(dash, "completion_rate", 0));
+                double avgRat = GvJson.Dbl(dash, "avg_rating", -1);
+                _dashAvgRat.Text = avgRat > 0 ? string.Format("{0:0.0}", avgRat) : "-";
+                _dashHours.Text = string.Format("{0:0.0} h", GvJson.Dbl(dash, "total_hours", 0));
+                _dashLongest.Text = string.Format("{0:0.0} h", GvJson.Dbl(dash, "longest_played", 0));
+                _dashBreakdown.Text = string.Format(
+                    "Status Breakdown:   Playing: {0}   |   Backlog: {1}   |   Completed: {2}   |   Dropped: {3}",
+                    GvJson.Int(dash, "playing", 0), GvJson.Int(dash, "backlog", 0),
+                    GvJson.Int(dash, "completed", 0), GvJson.Int(dash, "dropped", 0));
+
+                var gRows = new List<string[]>();
+                foreach (object go in GvJson.Arr(dash, "genres"))
+                {
+                    var g = go as Dictionary<string, object>; if (g == null) continue;
+                    gRows.Add(new string[] { GvJson.Str(g, "name"), GvJson.Int(g, "games", 0).ToString(), string.Format("{0:0.0} h", GvJson.Dbl(g, "hours", 0)) });
+                }
+                GvDarkTheme.PopulateGrid(_dgDashGenres, gRows);
+
+                var tRows = new List<string[]>();
+                foreach (object to in GvJson.Arr(dash, "top_games"))
+                {
+                    var t = to as Dictionary<string, object>; if (t == null) continue;
+                    tRows.Add(new string[] { GvText.CleanGameTitle(GvJson.Str(t, "title"), ""), GvJson.Str(t, "status"), string.Format("{0:0.0} h", GvJson.Dbl(t, "hours_played", 0)), string.Format("{0:0}%", GvJson.Dbl(t, "completion_pct", 0)) });
+                }
+                GvDarkTheme.PopulateGrid(_dgDashTop, tRows);
+            }
+
+            // Library platforms dropdown + filtered grid
+            var plats = new List<string> { "All Platforms" };
+            var cat = GvJson.Dict(ov, "catalog");
+            if (cat != null)
+            {
+                foreach (object po in GvJson.Arr(cat, "platforms"))
+                {
+                    var p = po as Dictionary<string, object>; if (p == null) continue;
+                    string pn = GvJson.Str(p, "name");
+                    if (!string.IsNullOrEmpty(pn) && !plats.Contains(pn)) plats.Add(pn);
+                }
+            }
+            string prevPlat = _cboLibPlat.SelectedItem != null ? _cboLibPlat.SelectedItem.ToString() : "All Platforms";
+            if (_cboLibPlat.Items.Count != plats.Count)
+            {
+                _cboLibPlat.Items.Clear();
+                foreach (var pn in plats) _cboLibPlat.Items.Add(pn);
+                int pidx = _cboLibPlat.Items.IndexOf(prevPlat);
+                _cboLibPlat.SelectedIndex = pidx >= 0 ? pidx : 0;
+            }
+            RefreshFilteredLibrary();
+
+            // Sessions & Performance
+            _sessItems.Clear();
+            foreach (object so in GvJson.Arr(ov, "recent_sessions"))
+            {
+                var s = so as Dictionary<string, object>;
+                if (s != null) _sessItems.Add(s);
+            }
+            GvDarkTheme.PopulateGrid(_dgSessions, sessionRows);
+
+            var perfRows = new List<string[]>();
+            foreach (object po in GvJson.Arr(ov, "performance"))
+            {
+                var p = po as Dictionary<string, object>; if (p == null) continue;
+                perfRows.Add(new string[] {
+                    GvJson.Str(p, "rig_name"), GvText.CleanGameTitle(GvJson.Str(p, "title"), ""),
+                    GvJson.Int(p, "sessions", 0).ToString(), string.Format("{0:0.0}", GvJson.Dbl(p, "fps", 0)),
+                    string.Format("{0:0.0}%", GvJson.Dbl(p, "cpu", 0)), string.Format("{0:0.0}%", GvJson.Dbl(p, "gpu", 0)),
+                    GvJson.Int(p, "max_vram", 0) + " MB", GvJson.Str(p, "verdict")
+                });
+            }
+            GvDarkTheme.PopulateGrid(_dgPerf, perfRows);
+
+            // Stats & Watchers
+            _statItems.Clear();
+            foreach (object go in GvJson.Arr(ov, "game_stats"))
+            {
+                var gs = go as Dictionary<string, object>;
+                if (gs != null) _statItems.Add(gs);
+            }
+            GvDarkTheme.PopulateGrid(_dgStats, statRows);
+
+            _watcherItems.Clear();
+            var wRows = new List<string[]>();
+            foreach (object wo in GvJson.Arr(ov, "watchers"))
+            {
+                var w = wo as Dictionary<string, object>; if (w == null) continue;
+                _watcherItems.Add(w);
+                wRows.Add(new string[] {
+                    GvText.CleanGameTitle(GvJson.Str(w, "game_title"), "*"), GvJson.Str(w, "stat_label"),
+                    GvJson.Str(w, "source_type"), GvJson.Str(w, "source_target"),
+                    GvJson.Str(w, "extractor"), GvJson.Str(w, "category")
+                });
+            }
+            GvDarkTheme.PopulateGrid(_dgWatchers, wRows);
+
+            // Catalog
+            RefreshCatalogGrid();
+
+            // Friends & Peers
+            _friendItems.Clear();
+            var fRows = new List<string[]>();
+            foreach (object fo in GvJson.Arr(ov, "friends"))
+            {
+                var fr = fo as Dictionary<string, object>; if (fr == null) continue;
+                _friendItems.Add(fr);
+                fRows.Add(new string[] {
+                    (GvJson.Str(fr, "first_name") + " " + GvJson.Str(fr, "last_name")).Trim(),
+                    GvJson.Str(fr, "status"), GvJson.Str(fr, "handles"),
+                    GvJson.Int(fr, "entries_count", 0).ToString(), string.Format("{0:0.0} h", GvJson.Dbl(fr, "hours_total", 0))
+                });
+            }
+            GvDarkTheme.PopulateGrid(_dgFriends, fRows);
+
+            _peerItems.Clear();
+            var pRows = new List<string[]>();
+            foreach (object po in GvJson.Arr(ov, "peers"))
+            {
+                var pr = po as Dictionary<string, object>; if (pr == null) continue;
+                _peerItems.Add(pr);
+                pRows.Add(new string[] {
+                    GvJson.Str(pr, "peer_name"), GvText.CleanGameTitle(GvJson.Str(pr, "game_title"), ""),
+                    GvJson.Str(pr, "storefront"), GvJson.Str(pr, "peer_source"),
+                    string.IsNullOrEmpty(GvJson.Str(pr, "matched_name")) ? "-" : GvJson.Str(pr, "matched_name")
+                });
+            }
+            GvDarkTheme.PopulateGrid(_dgPeers, pRows);
+
+            // Account & PCs
+            var usr = GvJson.Dict(ov, "user");
+            if (usr != null)
+            {
+                _lblProfileSummary.Text = string.Format("Signed in as: {0} {1}\nEmail: {2}",
+                    GvJson.Str(usr, "first_name"), GvJson.Str(usr, "last_name"), GvJson.Str(usr, "email"));
+            }
+
+            _rigItems.Clear();
+            foreach (object ro in GvJson.Arr(ov, "rigs"))
+            {
+                var r = ro as Dictionary<string, object>;
+                if (r != null) _rigItems.Add(r);
+            }
+
+            _identityItems.Clear();
+            var idRows = new List<string[]>();
+            foreach (object io in GvJson.Arr(ov, "identities"))
+            {
+                var idd = io as Dictionary<string, object>; if (idd == null) continue;
+                _identityItems.Add(idd);
+                idRows.Add(new string[] { GvJson.Str(idd, "platform_name"), GvJson.Str(idd, "player_name"), GvJson.Str(idd, "external_id"), GvJson.Str(idd, "source") });
+            }
+            GvDarkTheme.PopulateGrid(_dgIdentities, idRows);
+
+            _ruleItems.Clear();
+            var ruleRows = new List<string[]>();
+            var mon = GvJson.Dict(ov, "monitor");
+            if (mon != null)
+            {
+                foreach (object rro in GvJson.Arr(mon, "custom_rules"))
+                {
+                    var rr = rro as Dictionary<string, object>; if (rr == null) continue;
+                    _ruleItems.Add(rr);
+                    ruleRows.Add(new string[] {
+                        GvJson.Str(rr, "exe"), GvJson.Str(rr, "window_match"), GvJson.Str(rr, "title"),
+                        GvJson.Str(rr, "developer"), GvJson.Str(rr, "genre"), GvJson.Str(rr, "storefront"), GvJson.Str(rr, "graphics_preset")
+                    });
+                }
+            }
+            GvDarkTheme.PopulateGrid(_dgRules, ruleRows);
+
+            var loginRows = new List<string[]>();
+            foreach (object lgo in GvJson.Arr(ov, "logins"))
+            {
+                var lg = lgo as Dictionary<string, object>; if (lg == null) continue;
+                loginRows.Add(new string[] { GvJson.Str(lg, "logged_in_at"), GvJson.Str(lg, "rig_name"), GvJson.Bool(lg, "is_active") ? "Active" : "Ended" });
+            }
+            GvDarkTheme.PopulateGrid(_dgLogins, loginRows);
+        }
+
+        private void RefreshFilteredLibrary()
+        {
+            var ov = _bridge.ReadRawOverview();
+            if (ov == null) return;
+            string qTxt = (_txtLibSearch.Text ?? "").Trim().ToLowerInvariant();
+            string stFilter = _cboLibStatus.SelectedItem != null ? _cboLibStatus.SelectedItem.ToString() : "All Statuses";
+            string plFilter = _cboLibPlat.SelectedItem != null ? _cboLibPlat.SelectedItem.ToString() : "All Platforms";
+
+            _libItems.Clear();
+            var rows = new List<string[]>();
+            foreach (object lo in GvJson.Arr(ov, "library"))
+            {
+                var l = lo as Dictionary<string, object>; if (l == null) continue;
+                string title = GvText.CleanGameTitle(GvJson.Str(l, "title"), "");
+                string status = GvJson.Str(l, "status");
+                string plat = GvJson.Str(l, "platform");
+                if (!string.IsNullOrEmpty(qTxt) && title.ToLowerInvariant().IndexOf(qTxt, StringComparison.Ordinal) < 0) continue;
+                if (stFilter == "Unfinished" && status != "Backlog" && status != "Playing") continue;
+                else if (stFilter != "All Statuses" && stFilter != "Unfinished" && status != stFilter) continue;
+                if (plFilter != "All Platforms" && plat != plFilter) continue;
+
+                _libItems.Add(l);
+                int rat = GvJson.Int(l, "rating", 0);
+                rows.Add(new string[] {
+                    title, status, string.Format("{0:0.0} h", GvJson.Dbl(l, "hours_played", 0)),
+                    string.Format("{0:0}%", GvJson.Dbl(l, "completion_pct", 0)),
+                    GvJson.Str(l, "storefront"), plat, rat > 0 ? (rat + "/10") : "-"
+                });
+            }
+            GvDarkTheme.PopulateGrid(_dgLibrary, rows);
+        }
+
+        private void RefreshCatalogGrid()
+        {
+            var ov = _bridge.ReadRawOverview();
+            if (ov == null) return;
+            var cat = GvJson.Dict(ov, "catalog");
+            if (cat == null) return;
+            string tab = _cboCatTab.SelectedItem != null ? _cboCatTab.SelectedItem.ToString() : "Games";
+            string qTxt = (_txtCatSearch.Text ?? "").Trim().ToLowerInvariant();
+            _catItems.Clear();
+
+            string[] headers; int[] weights;
+            var rows = new List<string[]>();
+            if (tab == "Developers")
+            {
+                headers = new string[] { "Developer", "Country", "Games in Catalog" };
+                weights = new int[] { 45, 35, 20 };
+                foreach (object o in GvJson.Arr(cat, "developers"))
+                {
+                    var d = o as Dictionary<string, object>; if (d == null) continue;
+                    string nm = GvJson.Str(d, "name");
+                    if (!string.IsNullOrEmpty(qTxt) && nm.ToLowerInvariant().IndexOf(qTxt, StringComparison.Ordinal) < 0) continue;
+                    _catItems.Add(d);
+                    rows.Add(new string[] { nm, GvJson.Str(d, "country"), GvJson.Int(d, "games", 0).ToString() });
+                }
+            }
+            else if (tab == "Genres")
+            {
+                headers = new string[] { "Genre", "Games Tagged" };
+                weights = new int[] { 65, 35 };
+                foreach (object o in GvJson.Arr(cat, "genres"))
+                {
+                    var d = o as Dictionary<string, object>; if (d == null) continue;
+                    string nm = GvJson.Str(d, "name");
+                    if (!string.IsNullOrEmpty(qTxt) && nm.ToLowerInvariant().IndexOf(qTxt, StringComparison.Ordinal) < 0) continue;
+                    _catItems.Add(d);
+                    rows.Add(new string[] { nm, GvJson.Int(d, "games", 0).ToString() });
+                }
+            }
+            else if (tab == "Platforms")
+            {
+                headers = new string[] { "Platform", "Type", "Library Entries" };
+                weights = new int[] { 45, 30, 25 };
+                foreach (object o in GvJson.Arr(cat, "platforms"))
+                {
+                    var d = o as Dictionary<string, object>; if (d == null) continue;
+                    string nm = GvJson.Str(d, "name");
+                    if (!string.IsNullOrEmpty(qTxt) && nm.ToLowerInvariant().IndexOf(qTxt, StringComparison.Ordinal) < 0) continue;
+                    _catItems.Add(d);
+                    rows.Add(new string[] { nm, GvJson.Str(d, "platform_type"), GvJson.Int(d, "entries", 0).ToString() });
+                }
+            }
+            else
+            {
+                headers = new string[] { "Title", "Type", "Developer", "Year", "Est. Hours", "Genres", "Owners" };
+                weights = new int[] { 25, 9, 18, 8, 10, 20, 10 };
+                foreach (object o in GvJson.Arr(cat, "games"))
+                {
+                    var d = o as Dictionary<string, object>; if (d == null) continue;
+                    string t = GvText.CleanGameTitle(GvJson.Str(d, "title"), "");
+                    string dev = GvJson.Str(d, "developer");
+                    if (!string.IsNullOrEmpty(qTxt) && t.ToLowerInvariant().IndexOf(qTxt, StringComparison.Ordinal) < 0 && dev.ToLowerInvariant().IndexOf(qTxt, StringComparison.Ordinal) < 0) continue;
+                    _catItems.Add(d);
+                    rows.Add(new string[] { t, GvJson.Str(d, "game_type"), dev, GvJson.Int(d, "release_year", 0).ToString(), string.Format("{0:0.0} h", GvJson.Dbl(d, "est_hours", 0)), GvJson.Str(d, "genres"), GvJson.Int(d, "owners", 0).ToString() });
+                }
+            }
+
+            if (_dgCatalog.Columns.Count != headers.Length || _dgCatalog.Columns[0].HeaderText != headers[0])
+            {
+                _dgCatalog.Columns.Clear();
+                for (int i = 0; i < headers.Length; i++)
+                {
+                    var c = new DataGridViewTextBoxColumn { HeaderText = headers[i], SortMode = DataGridViewColumnSortMode.NotSortable, FillWeight = weights[i] };
+                    _dgCatalog.Columns.Add(c);
+                }
+            }
+            GvDarkTheme.PopulateGrid(_dgCatalog, rows);
+        }
+
+        // ---- Modal Dialog Actions ----
+        private void ShowAddLibraryDialog()
+        {
+            var ov = _bridge.ReadRawOverview();
+            var cat = ov != null ? GvJson.Dict(ov, "catalog") : null;
+            if (cat == null) return;
+            var games = new List<Dictionary<string, object>>();
+            var gameNames = new List<string>();
+            foreach (object o in GvJson.Arr(cat, "games"))
+            {
+                var d = o as Dictionary<string, object>; if (d == null) continue;
+                games.Add(d);
+                gameNames.Add(string.Format("{0} ({1})", GvText.CleanGameTitle(GvJson.Str(d, "title"), ""), GvJson.Str(d, "game_type")));
+            }
+            var plats = new List<Dictionary<string, object>>();
+            var platNames = new List<string>();
+            foreach (object o in GvJson.Arr(cat, "platforms"))
+            {
+                var d = o as Dictionary<string, object>; if (d == null) continue;
+                plats.Add(d);
+                platNames.Add(GvJson.Str(d, "name"));
+            }
+            if (games.Count == 0 || plats.Count == 0) { MessageBox.Show(this, "Add a game and platform in Catalog first.", "GameVault"); return; }
+
+            using (var dlg = GvModal.CreateDialog("Add Game to Library", 420, 360))
+            {
+                int y = 14;
+                var cbGame = GvModal.AddComboRow(dlg, ref y, "Game", gameNames, null);
+                var cbPlat = GvModal.AddComboRow(dlg, ref y, "Platform", platNames, "PC");
+                var cbFmt = GvModal.AddComboRow(dlg, ref y, "Ownership Format", new string[] { "Digital", "Physical" }, "Digital");
+                var tbStore = GvModal.AddTextRow(dlg, ref y, "Storefront (e.g. Steam, Epic, PS Store)", "Steam");
+                var cbStatus = GvModal.AddComboRow(dlg, ref y, "Initial Status", new string[] { "Backlog", "Playing", "Completed", "Dropped" }, "Backlog");
+                var okBtn = GvDarkTheme.MakeBtn("Add to Library", true); okBtn.Left = 260; okBtn.Top = y + 4;
+                okBtn.Click += delegate
+                {
+                    if (ApiAction("POST", "/api/agent/library/add", new Dictionary<string, object> {
+                        { "game_id", GvJson.Int(games[cbGame.SelectedIndex], "game_id", 0) },
+                        { "platform_id", GvJson.Int(plats[cbPlat.SelectedIndex], "platform_id", 0) },
+                        { "ownership_fmt", cbFmt.SelectedItem.ToString() },
+                        { "storefront", tbStore.Text.Trim() },
+                        { "status", cbStatus.SelectedItem.ToString() }
+                    }, null)) dlg.Close();
+                };
+                dlg.Controls.Add(okBtn);
+                dlg.ShowDialog(this);
+            }
+        }
+
+        private void ShowEditLibraryDialog()
+        {
+            int idx = SelectedIndex(_dgLibrary, _libItems.Count);
+            if (idx < 0) { MessageBox.Show(this, "Select a library entry first.", "GameVault"); return; }
+            var item = _libItems[idx];
+            int entryId = GvJson.Int(item, "entry_id", 0);
+            using (var dlg = GvModal.CreateDialog("Edit: " + GvJson.Str(item, "title"), 380, 230))
+            {
+                int y = 14;
+                var cbStatus = GvModal.AddComboRow(dlg, ref y, "Status", new string[] { "Backlog", "Playing", "Completed", "Dropped" }, GvJson.Str(item, "status"));
+                int r = GvJson.Int(item, "rating", 0);
+                var tbRating = GvModal.AddTextRow(dlg, ref y, "Rating (1-10, blank to clear)", r > 0 ? r.ToString() : "");
+                var okBtn = GvDarkTheme.MakeBtn("Save Changes", true); okBtn.Left = 230; okBtn.Top = y + 6;
+                okBtn.Click += delegate
+                {
+                    if (ApiAction("POST", "/api/agent/library/" + entryId + "/edit", new Dictionary<string, object> {
+                        { "status", cbStatus.SelectedItem.ToString() }, { "rating", tbRating.Text.Trim() }
+                    }, null)) dlg.Close();
+                };
+                dlg.Controls.Add(okBtn);
+                dlg.ShowDialog(this);
+            }
+        }
+
+        private void DeleteSelectedLibrary()
+        {
+            int idx = SelectedIndex(_dgLibrary, _libItems.Count);
+            if (idx < 0) { MessageBox.Show(this, "Select a library entry first.", "GameVault"); return; }
+            var item = _libItems[idx];
+            if (MessageBox.Show(this, "Remove '" + GvJson.Str(item, "title") + "' and all its play sessions from your library?", "Confirm Delete", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
+            ApiAction("POST", "/api/agent/library/" + GvJson.Int(item, "entry_id", 0) + "/delete", new Dictionary<string, object>(), null);
+        }
+
+        private void ShowLibraryDetailDialog()
+        {
+            int idx = SelectedIndex(_dgLibrary, _libItems.Count);
+            if (idx < 0) { MessageBox.Show(this, "Select a library entry first.", "GameVault"); return; }
+            int entryId = GvJson.Int(_libItems[idx], "entry_id", 0);
+            var res = _bridge.Api != null ? _bridge.Api.Request("GET", "/api/agent/library/" + entryId, null) : null;
+            if (res == null || !GvJson.Bool(res, "ok")) { MessageBox.Show(this, "Could not load entry details.", "GameVault"); return; }
+            var ent = GvJson.Dict(res, "entry");
+            using (var dlg = GvModal.CreateDialog(GvJson.Str(ent, "title") + " — Details", 760, 520))
+            {
+                var head = MakeCardPanel(10); head.Dock = DockStyle.Top; head.Height = 76;
+                head.Controls.Add(new Label
+                {
+                    Dock = DockStyle.Fill, ForeColor = GvDarkTheme.Text, Font = new Font("Segoe UI", 9.5f),
+                    Text = string.Format("{0}  ({1}, {2})  |  {3} • {4} • {5}\nStatus: {6}  |  Played: {7:0.0}h / {8:0.0}h ({9:0}%)  |  Rating: {10}",
+                        GvJson.Str(ent, "title"), GvJson.Str(ent, "developer"), GvJson.Int(ent, "release_year", 0),
+                        GvJson.Str(ent, "platform"), GvJson.Str(ent, "storefront"), GvJson.Str(ent, "ownership_fmt"),
+                        GvJson.Str(ent, "status"), GvJson.Dbl(ent, "hours_played", 0), GvJson.Dbl(ent, "est_hours", 0),
+                        GvJson.Dbl(ent, "completion_pct", 0), GvJson.Int(ent, "rating", 0) > 0 ? GvJson.Int(ent, "rating", 0) + "/10" : "-")
+                });
+                var dgS = GvDarkTheme.MakeGrid(new string[] { "#", "Started", "Min", "FPS", "CPU%", "GPU%", "VRAM", "Preset", "Rig" }, new int[] { 6, 16, 8, 10, 10, 10, 10, 12, 18 });
+                var sRows = new List<string[]>();
+                foreach (object so in GvJson.Arr(res, "sessions"))
+                {
+                    var s = so as Dictionary<string, object>; if (s == null) continue;
+                    sRows.Add(new string[] { GvJson.Int(s, "session_num", 0).ToString(), GvJson.Str(s, "start_time"), GvJson.Int(s, "minutes", 0).ToString(), string.Format("{0:0.0}", GvJson.Dbl(s, "avg_fps", 0)), string.Format("{0:0}%", GvJson.Dbl(s, "avg_cpu", 0)), string.Format("{0:0}%", GvJson.Dbl(s, "avg_gpu", 0)), GvJson.Int(s, "peak_vram", 0).ToString(), GvJson.Str(s, "graphics_preset"), GvJson.Str(s, "rig_name") });
+                }
+                GvDarkTheme.PopulateGrid(dgS, sRows);
+                dlg.Controls.AddRange(new Control[] { dgS, head });
+                dlg.ShowDialog(this);
+            }
+        }
+
+        private void ShowLogSessionDialog()
+        {
+            var ov = _bridge.ReadRawOverview();
+            if (ov == null) return;
+            var pcEntries = new List<Dictionary<string, object>>();
+            var pcNames = new List<string>();
+            foreach (object lo in GvJson.Arr(ov, "library"))
+            {
+                var l = lo as Dictionary<string, object>; if (l == null) continue;
+                if (GvJson.Str(l, "platform_type") == "PC")
+                {
+                    pcEntries.Add(l);
+                    pcNames.Add(string.Format("{0} ({1})", GvJson.Str(l, "title"), GvJson.Str(l, "storefront")));
+                }
+            }
+            if (pcEntries.Count == 0 || _rigItems.Count == 0) { MessageBox.Show(this, "You need at least one PC library entry and one Hardware Rig.", "GameVault"); return; }
+            var rigNames = new List<string>();
+            foreach (var r in _rigItems) rigNames.Add(GvJson.Str(r, "rig_name"));
+
+            using (var dlg = GvModal.CreateDialog("Log Manual Play Session (F4)", 430, 560))
+            {
+                int y = 12;
+                var cbEntry = GvModal.AddComboRow(dlg, ref y, "PC Library Entry", pcNames, null);
+                var cbRig = GvModal.AddComboRow(dlg, ref y, "Hardware Rig", rigNames, null);
+                var tbStart = GvModal.AddTextRow(dlg, ref y, "Start Time (YYYY-MM-DDTHH:MM)", DateTime.Now.AddHours(-1).ToString("yyyy-MM-ddTHH:mm"));
+                var tbEnd = GvModal.AddTextRow(dlg, ref y, "End Time (YYYY-MM-DDTHH:MM)", DateTime.Now.ToString("yyyy-MM-ddTHH:mm"));
+                var tbFps = GvModal.AddTextRow(dlg, ref y, "Avg FPS", "90");
+                var tbCpu = GvModal.AddTextRow(dlg, ref y, "Avg CPU %", "35");
+                var tbGpu = GvModal.AddTextRow(dlg, ref y, "Avg GPU %", "75");
+                var tbVram = GvModal.AddTextRow(dlg, ref y, "Peak VRAM (MB)", "4096");
+                var cbPreset = GvModal.AddComboRow(dlg, ref y, "Graphics Preset", new string[] { "Low", "Medium", "High", "Ultra", "Custom" }, "High");
+                var okBtn = GvDarkTheme.MakeBtn("Save Session", true); okBtn.Left = 280; okBtn.Top = y + 4;
+                okBtn.Click += delegate
+                {
+                    if (ApiAction("POST", "/api/agent/sessions/new", new Dictionary<string, object> {
+                        { "entry_id", GvJson.Int(pcEntries[cbEntry.SelectedIndex], "entry_id", 0) },
+                        { "rig_id", GvJson.Int(_rigItems[cbRig.SelectedIndex], "rig_id", 0) },
+                        { "start_time", tbStart.Text.Trim() }, { "end_time", tbEnd.Text.Trim() },
+                        { "avg_fps", tbFps.Text.Trim() }, { "avg_cpu", tbCpu.Text.Trim() },
+                        { "avg_gpu", tbGpu.Text.Trim() }, { "peak_vram", tbVram.Text.Trim() },
+                        { "graphics_preset", cbPreset.SelectedItem.ToString() },
+                        { "driver_version", "Manual" }, { "game_version", "1.0" }
+                    }, null)) dlg.Close();
+                };
+                dlg.Controls.Add(okBtn);
+                dlg.ShowDialog(this);
+            }
+        }
+
+        private void DeleteSelectedSession()
+        {
+            int idx = SelectedIndex(_dgSessions, _sessItems.Count);
+            if (idx < 0) { MessageBox.Show(this, "Select a session first.", "GameVault"); return; }
+            var s = _sessItems[idx];
+            if (MessageBox.Show(this, "Delete session #" + GvJson.Int(s, "session_num", 0) + " for " + GvJson.Str(s, "title") + "?", "Confirm Delete", MessageBoxButtons.YesNo) != DialogResult.Yes) return;
+            ApiAction("POST", string.Format("/api/agent/sessions/{0}/{1}/delete", GvJson.Int(s, "entry_id", 0), GvJson.Int(s, "session_num", 0)), new Dictionary<string, object>(), null);
+        }
+
+        private void ShowAddStatDialog()
+        {
+            var ov = _bridge.ReadRawOverview();
+            if (ov == null) return;
+            var entries = new List<Dictionary<string, object>>();
+            var names = new List<string>();
+            foreach (object lo in GvJson.Arr(ov, "library"))
+            {
+                var l = lo as Dictionary<string, object>; if (l == null) continue;
+                entries.Add(l);
+                names.Add(string.Format("{0} ({1})", GvJson.Str(l, "title"), GvJson.Str(l, "storefront")));
+            }
+            if (entries.Count == 0) { MessageBox.Show(this, "Add a game to your library first.", "GameVault"); return; }
+            using (var dlg = GvModal.CreateDialog("Add Custom Player Stat", 400, 420))
+            {
+                int y = 12;
+                var cbEnt = GvModal.AddComboRow(dlg, ref y, "Game", names, null);
+                var tbPlayer = GvModal.AddTextRow(dlg, ref y, "Player Handle (optional)", "");
+                var tbLabel = GvModal.AddTextRow(dlg, ref y, "Stat Label (e.g. Rank, K/D, Bosses)", "");
+                var tbVal = GvModal.AddTextRow(dlg, ref y, "Stat Value", "");
+                var tbUnit = GvModal.AddTextRow(dlg, ref y, "Unit (optional, e.g. %, pts)", "");
+                var tbCat = GvModal.AddTextRow(dlg, ref y, "Category", "Gameplay");
+                var okBtn = GvDarkTheme.MakeBtn("Save Stat", true); okBtn.Left = 260; okBtn.Top = y + 4;
+                okBtn.Click += delegate
+                {
+                    if (ApiAction("POST", "/api/agent/stats/add", new Dictionary<string, object> {
+                        { "entry_id", GvJson.Int(entries[cbEnt.SelectedIndex], "entry_id", 0) },
+                        { "player_name", tbPlayer.Text.Trim() }, { "stat_label", tbLabel.Text.Trim() },
+                        { "stat_value", tbVal.Text.Trim() }, { "stat_unit", tbUnit.Text.Trim() }, { "category", tbCat.Text.Trim() }
+                    }, null)) dlg.Close();
+                };
+                dlg.Controls.Add(okBtn);
+                dlg.ShowDialog(this);
+            }
+        }
+
+        private void DeleteSelectedStat()
+        {
+            int idx = SelectedIndex(_dgStats, _statItems.Count);
+            if (idx < 0) { MessageBox.Show(this, "Select a stat row first.", "GameVault"); return; }
+            ApiAction("POST", "/api/agent/stats/" + GvJson.Int(_statItems[idx], "stat_id", 0) + "/delete", new Dictionary<string, object>(), null);
+        }
+
+        private void ShowOnlineLookupDialog()
+        {
+            using (var dlg = GvModal.CreateDialog("Lookup Public Game Stats (Roblox / Minecraft / OSRS / Chess)", 440, 260))
+            {
+                int y = 14;
+                var tbName = GvModal.AddTextRow(dlg, ref y, "Player Username / Handle", "");
+                var cbSvc = GvModal.AddComboRow(dlg, ref y, "Service", new string[] { "auto", "roblox", "minecraft", "osrs", "chesscom", "lichess" }, "auto");
+                var btnSave = GvDarkTheme.MakeBtn("Lookup & Save to Profile", true); btnSave.Left = 210; btnSave.Top = y + 6;
+                btnSave.Click += delegate
+                {
+                    if (_bridge.Api == null) return;
+                    var res = _bridge.Api.Request("POST", "/api/agent/stats/lookup", new Dictionary<string, object> {
+                        { "player_name", tbName.Text.Trim() }, { "service", cbSvc.SelectedItem.ToString() }, { "save", true }
+                    });
+                    if (res != null && GvJson.Bool(res, "ok"))
+                    {
+                        int saved = GvJson.Int(res, "saved", 0);
+                        _bridge.RequestRefresh();
+                        MessageBox.Show(dlg, saved > 0 ? ("Saved " + saved + " public stats!") : "No public stats returned for that handle.", "GameVault");
+                        if (saved > 0) dlg.Close();
+                    }
+                    else MessageBox.Show(dlg, res != null ? GvJson.Str(res, "error") : "Lookup failed.", "GameVault");
+                };
+                dlg.Controls.Add(btnSave);
+                dlg.ShowDialog(this);
+            }
+        }
+
+        private void ShowAddWatcherDialog()
+        {
+            using (var dlg = GvModal.CreateDialog("Add Automated Stat Watcher", 430, 440))
+            {
+                int y = 12;
+                var tbGame = GvModal.AddTextRow(dlg, ref y, "Game Title (or * for any)", "*");
+                var tbLabel = GvModal.AddTextRow(dlg, ref y, "Stat Label", "");
+                var cbType = GvModal.AddComboRow(dlg, ref y, "Source Type", new string[] { "file_regex", "json_path", "ini_key", "registry", "http_json" }, "json_path");
+                var tbTarget = GvModal.AddTextRow(dlg, ref y, "File Path / Registry Key / URL", "");
+                var tbExt = GvModal.AddTextRow(dlg, ref y, "Extractor (Regex / JSON path / Key)", "");
+                var tbCat = GvModal.AddTextRow(dlg, ref y, "Category", "Custom");
+                var okBtn = GvDarkTheme.MakeBtn("Save Watcher", true); okBtn.Left = 270; okBtn.Top = y + 4;
+                okBtn.Click += delegate
+                {
+                    if (ApiAction("POST", "/api/agent/stats/watcher/save", new Dictionary<string, object> {
+                        { "game_title", tbGame.Text.Trim() }, { "stat_label", tbLabel.Text.Trim() },
+                        { "source_type", cbType.SelectedItem.ToString() }, { "source_target", tbTarget.Text.Trim() },
+                        { "extractor", tbExt.Text.Trim() }, { "category", tbCat.Text.Trim() }
+                    }, null)) dlg.Close();
+                };
+                dlg.Controls.Add(okBtn);
+                dlg.ShowDialog(this);
+            }
+        }
+
+        private void DeleteSelectedWatcher()
+        {
+            int idx = SelectedIndex(_dgWatchers, _watcherItems.Count);
+            if (idx < 0) { MessageBox.Show(this, "Select a watcher first.", "GameVault"); return; }
+            ApiAction("POST", "/api/agent/stats/watcher/" + GvJson.Int(_watcherItems[idx], "watcher_id", 0) + "/delete", new Dictionary<string, object>(), null);
+        }
+
+        private void ShowAddCatalogDialog()
+        {
+            string tab = _cboCatTab.SelectedItem != null ? _cboCatTab.SelectedItem.ToString() : "Games";
+            var ov = _bridge.ReadRawOverview();
+            var cat = ov != null ? GvJson.Dict(ov, "catalog") : null;
+            if (tab == "Games" && cat != null)
+            {
+                var devs = new List<Dictionary<string, object>>(); var devNames = new List<string>();
+                foreach (object o in GvJson.Arr(cat, "developers")) { var d = o as Dictionary<string, object>; if (d != null) { devs.Add(d); devNames.Add(GvJson.Str(d, "name")); } }
+                var genres = new List<Dictionary<string, object>>(); var genNames = new List<string>();
+                foreach (object o in GvJson.Arr(cat, "genres")) { var d = o as Dictionary<string, object>; if (d != null) { genres.Add(d); genNames.Add(GvJson.Str(d, "name")); } }
+                if (devs.Count == 0 || genres.Count == 0) { MessageBox.Show(this, "Add at least one Developer and Genre first.", "GameVault"); return; }
+                using (var dlg = GvModal.CreateDialog("Add Catalog Game (F1)", 420, 420))
+                {
+                    int y = 12;
+                    var tbTitle = GvModal.AddTextRow(dlg, ref y, "Title", "");
+                    var tbYear = GvModal.AddTextRow(dlg, ref y, "Release Year", DateTime.Now.Year.ToString());
+                    var tbHours = GvModal.AddTextRow(dlg, ref y, "Estimated Hours", "20");
+                    var cbDev = GvModal.AddComboRow(dlg, ref y, "Developer", devNames, null);
+                    var cbGen = GvModal.AddComboRow(dlg, ref y, "Primary Genre", genNames, null);
+                    var tbMeta = GvModal.AddTextRow(dlg, ref y, "Metacritic (0-100, optional)", "");
+                    var okBtn = GvDarkTheme.MakeBtn("Create Game", true); okBtn.Left = 260; okBtn.Top = y + 4;
+                    okBtn.Click += delegate
+                    {
+                        if (ApiAction("POST", "/api/agent/catalog/game/save", new Dictionary<string, object> {
+                            { "title", tbTitle.Text.Trim() }, { "release_year", tbYear.Text.Trim() },
+                            { "est_hours", tbHours.Text.Trim() }, { "game_type", "BASE" },
+                            { "dev_id", GvJson.Int(devs[cbDev.SelectedIndex], "dev_id", 0) },
+                            { "primary_genre", GvJson.Int(genres[cbGen.SelectedIndex], "genre_id", 0) },
+                            { "metacritic", tbMeta.Text.Trim() }
+                        }, null)) dlg.Close();
+                    };
+                    dlg.Controls.Add(okBtn);
+                    dlg.ShowDialog(this);
+                }
+                return;
+            }
+
+            using (var dlg = GvModal.CreateDialog("Add " + tab.TrimEnd('s'), 380, 220))
+            {
+                int y = 14;
+                var tbName = GvModal.AddTextRow(dlg, ref y, "Name", "");
+                TextBox tbExtra = tab == "Developers" ? GvModal.AddTextRow(dlg, ref y, "Country (optional)", "") : null;
+                ComboBox cbType = tab == "Platforms" ? GvModal.AddComboRow(dlg, ref y, "Platform Type", new string[] { "PC", "Console", "Handheld", "Mobile" }, "PC") : null;
+                var okBtn = GvDarkTheme.MakeBtn("Save", true); okBtn.Left = 250; okBtn.Top = y + 4;
+                okBtn.Click += delegate
+                {
+                    var body = new Dictionary<string, object> { { "name", tbName.Text.Trim() } };
+                    if (tbExtra != null) body["country"] = tbExtra.Text.Trim();
+                    if (cbType != null) body["platform_type"] = cbType.SelectedItem.ToString();
+                    if (ApiAction("POST", "/api/agent/catalog/" + tab.ToLowerInvariant() + "/save", body, null)) dlg.Close();
+                };
+                dlg.Controls.Add(okBtn);
+                dlg.ShowDialog(this);
+            }
+        }
+
+        private void DeleteSelectedCatalog()
+        {
+            int idx = SelectedIndex(_dgCatalog, _catItems.Count);
+            if (idx < 0) { MessageBox.Show(this, "Select a catalog row first.", "GameVault"); return; }
+            string tab = _cboCatTab.SelectedItem != null ? _cboCatTab.SelectedItem.ToString() : "Games";
+            var item = _catItems[idx];
+            if (tab == "Games")
+                ApiAction("POST", "/api/agent/catalog/game/" + GvJson.Int(item, "game_id", 0) + "/delete", new Dictionary<string, object>(), null);
+            else if (tab == "Developers")
+                ApiAction("POST", "/api/agent/catalog/developers/" + GvJson.Int(item, "dev_id", 0) + "/delete", new Dictionary<string, object>(), null);
+            else if (tab == "Genres")
+                ApiAction("POST", "/api/agent/catalog/genres/" + GvJson.Int(item, "genre_id", 0) + "/delete", new Dictionary<string, object>(), null);
+            else
+                ApiAction("POST", "/api/agent/catalog/platforms/" + GvJson.Int(item, "platform_id", 0) + "/delete", new Dictionary<string, object>(), null);
+        }
+
+        private void ShowAddFriendDialog()
+        {
+            using (var dlg = GvModal.CreateDialog("Add Friend", 400, 230))
+            {
+                int y = 14;
+                var tbQuery = GvModal.AddTextRow(dlg, ref y, "Friend Email, Full Name, or Player Handle", "");
+                var tbNick = GvModal.AddTextRow(dlg, ref y, "Nickname (optional)", "");
+                var okBtn = GvDarkTheme.MakeBtn("Add Friend", true); okBtn.Left = 260; okBtn.Top = y + 4;
+                okBtn.Click += delegate
+                {
+                    if (ApiAction("POST", "/api/agent/friends/add", new Dictionary<string, object> {
+                        { "email_or_handle", tbQuery.Text.Trim() }, { "nickname", tbNick.Text.Trim() }
+                    }, null)) dlg.Close();
+                };
+                dlg.Controls.Add(okBtn);
+                dlg.ShowDialog(this);
+            }
+        }
+
+        private void ViewOrAcceptFriend()
+        {
+            int idx = SelectedIndex(_dgFriends, _friendItems.Count);
+            if (idx < 0) { MessageBox.Show(this, "Select a friend first.", "GameVault"); return; }
+            var fr = _friendItems[idx];
+            int fid = GvJson.Int(fr, "user_id", 0);
+            if (GvJson.Str(fr, "direction") == "incoming")
+            {
+                ApiAction("POST", "/api/agent/friends/add", new Dictionary<string, object> { { "friend_user_id", fid } }, "Friend request accepted!");
+                return;
+            }
+            var res = _bridge.Api != null ? _bridge.Api.Request("GET", "/api/agent/friends/" + fid, null) : null;
+            if (res == null || !GvJson.Bool(res, "ok")) { MessageBox.Show(this, "Could not load friend profile.", "GameVault"); return; }
+            var fObj = GvJson.Dict(res, "friend");
+            using (var dlg = GvModal.CreateDialog(GvJson.Str(fObj, "first_name") + " " + GvJson.Str(fObj, "last_name") + " — Library", 680, 460))
+            {
+                var dg = GvDarkTheme.MakeGrid(new string[] { "Title", "Status", "Hours", "Done", "Platform", "Store" }, new int[] { 32, 14, 12, 12, 15, 15 });
+                var rows = new List<string[]>();
+                foreach (object lo in GvJson.Arr(res, "library"))
+                {
+                    var l = lo as Dictionary<string, object>; if (l == null) continue;
+                    rows.Add(new string[] { GvJson.Str(l, "title"), GvJson.Str(l, "status"), string.Format("{0:0.0} h", GvJson.Dbl(l, "hours_played", 0)), string.Format("{0:0}%", GvJson.Dbl(l, "completion_pct", 0)), GvJson.Str(l, "platform"), GvJson.Str(l, "storefront") });
+                }
+                GvDarkTheme.PopulateGrid(dg, rows);
+                dlg.Controls.Add(dg);
+                dlg.ShowDialog(this);
+            }
+        }
+
+        private void RemoveSelectedFriend()
+        {
+            int idx = SelectedIndex(_dgFriends, _friendItems.Count);
+            if (idx < 0) { MessageBox.Show(this, "Select a friend first.", "GameVault"); return; }
+            ApiAction("POST", "/api/agent/friends/remove/" + GvJson.Int(_friendItems[idx], "user_id", 0), new Dictionary<string, object>(), null);
+        }
+
+        private void ShowAddPeerDialog()
+        {
+            var ov = _bridge.ReadRawOverview();
+            if (ov == null) return;
+            var entries = new List<Dictionary<string, object>>(); var names = new List<string>();
+            foreach (object lo in GvJson.Arr(ov, "library")) { var l = lo as Dictionary<string, object>; if (l != null) { entries.Add(l); names.Add(GvJson.Str(l, "title")); } }
+            if (entries.Count == 0) { MessageBox.Show(this, "Add a game to your library first.", "GameVault"); return; }
+            using (var dlg = GvModal.CreateDialog("Tag Multiplayer Teammate", 380, 260))
+            {
+                int y = 14;
+                var cbEnt = GvModal.AddComboRow(dlg, ref y, "Game", names, null);
+                var tbPeer = GvModal.AddTextRow(dlg, ref y, "Teammate Username", "");
+                var tbSrc = GvModal.AddTextRow(dlg, ref y, "Source (e.g. Manual, Lobby)", "Manual");
+                var okBtn = GvDarkTheme.MakeBtn("Tag Teammate", true); okBtn.Left = 230; okBtn.Top = y + 4;
+                okBtn.Click += delegate
+                {
+                    if (ApiAction("POST", "/api/agent/friends/peer/add", new Dictionary<string, object> {
+                        { "entry_id", GvJson.Int(entries[cbEnt.SelectedIndex], "entry_id", 0) },
+                        { "peer_name", tbPeer.Text.Trim() }, { "peer_source", tbSrc.Text.Trim() }
+                    }, null)) dlg.Close();
+                };
+                dlg.Controls.Add(okBtn);
+                dlg.ShowDialog(this);
+            }
+        }
+
+        private void DeleteSelectedPeer()
+        {
+            int idx = SelectedIndex(_dgPeers, _peerItems.Count);
+            if (idx < 0) { MessageBox.Show(this, "Select a peer first.", "GameVault"); return; }
+            ApiAction("POST", "/api/agent/friends/peer/" + GvJson.Int(_peerItems[idx], "peer_id", 0) + "/delete", new Dictionary<string, object>(), null);
+        }
+
+        private void ShowEditProfileDialog()
+        {
+            var ov = _bridge.ReadRawOverview();
+            var usr = ov != null ? GvJson.Dict(ov, "user") : null;
+            if (usr == null) return;
+            using (var dlg = GvModal.CreateDialog("Edit Profile", 380, 260))
+            {
+                int y = 14;
+                var tbFirst = GvModal.AddTextRow(dlg, ref y, "First Name", GvJson.Str(usr, "first_name"));
+                var tbLast = GvModal.AddTextRow(dlg, ref y, "Last Name", GvJson.Str(usr, "last_name"));
+                var tbEmail = GvModal.AddTextRow(dlg, ref y, "Email", GvJson.Str(usr, "email"));
+                var okBtn = GvDarkTheme.MakeBtn("Save Profile", true); okBtn.Left = 240; okBtn.Top = y + 4;
+                okBtn.Click += delegate
+                {
+                    if (ApiAction("POST", "/api/agent/account/profile", new Dictionary<string, object> {
+                        { "first_name", tbFirst.Text.Trim() }, { "last_name", tbLast.Text.Trim() }, { "email", tbEmail.Text.Trim() }
+                    }, "Profile updated.")) dlg.Close();
+                };
+                dlg.Controls.Add(okBtn);
+                dlg.ShowDialog(this);
+            }
+        }
+
+        private void ShowChangePasswordDialog()
+        {
+            using (var dlg = GvModal.CreateDialog("Change Password", 380, 230))
+            {
+                int y = 14;
+                var tbCur = GvModal.AddTextRow(dlg, ref y, "Current Password", "", true);
+                var tbNew = GvModal.AddTextRow(dlg, ref y, "New Password (min 6 chars)", "", true);
+                var okBtn = GvDarkTheme.MakeBtn("Update Password", true); okBtn.Left = 210; okBtn.Top = y + 6;
+                okBtn.Click += delegate
+                {
+                    if (ApiAction("POST", "/api/agent/account/password", new Dictionary<string, object> {
+                        { "current_password", tbCur.Text }, { "new_password", tbNew.Text }
+                    }, "Password updated.")) dlg.Close();
+                };
+                dlg.Controls.Add(okBtn);
+                dlg.ShowDialog(this);
+            }
+        }
+
+        private void ShowRigDialog(bool isEdit)
+        {
+            Dictionary<string, object> existing = null;
+            if (isEdit)
+            {
+                int idx = SelectedIndex(_dgRigs, _rigItems.Count);
+                if (idx < 0) { MessageBox.Show(this, "Select a rig first.", "GameVault"); return; }
+                existing = _rigItems[idx];
+            }
+            using (var dlg = GvModal.CreateDialog(isEdit ? "Edit Hardware Rig" : "Add Hardware Rig", 420, 340))
+            {
+                int y = 14;
+                var tbName = GvModal.AddTextRow(dlg, ref y, "Rig Name", existing != null ? GvJson.Str(existing, "rig_name") : "");
+                var tbCpu = GvModal.AddTextRow(dlg, ref y, "CPU Model", existing != null ? GvJson.Str(existing, "cpu_model") : "");
+                var tbGpu = GvModal.AddTextRow(dlg, ref y, "GPU Model", existing != null ? GvJson.Str(existing, "gpu_model") : "");
+                var tbRam = GvModal.AddTextRow(dlg, ref y, "RAM (GB)", existing != null ? GvJson.Int(existing, "ram_gb", 16).ToString() : "16");
+                var tbRes = GvModal.AddTextRow(dlg, ref y, "Resolutions (comma-separated: 720p,1080p,1440p,4K)", existing != null ? GvJson.Str(existing, "res") : "1080p,1440p");
+                var okBtn = GvDarkTheme.MakeBtn("Save Rig", true); okBtn.Left = 280; okBtn.Top = y + 4;
+                okBtn.Click += delegate
+                {
+                    var resList = new List<string>();
+                    foreach (var part in tbRes.Text.Split(',')) { string s = part.Trim(); if (!string.IsNullOrEmpty(s)) resList.Add(s); }
+                    var body = new Dictionary<string, object> {
+                        { "rig_name", tbName.Text.Trim() }, { "cpu_model", tbCpu.Text.Trim() },
+                        { "gpu_model", tbGpu.Text.Trim() }, { "ram_gb", tbRam.Text.Trim() }, { "resolutions", resList }
+                    };
+                    if (existing != null) body["rig_id"] = GvJson.Int(existing, "rig_id", 0);
+                    if (ApiAction("POST", "/api/agent/account/rig/save", body, null)) dlg.Close();
+                };
+                dlg.Controls.Add(okBtn);
+                dlg.ShowDialog(this);
+            }
+        }
+
+        private void DeleteSelectedRig()
+        {
+            int idx = SelectedIndex(_dgRigs, _rigItems.Count);
+            if (idx < 0) { MessageBox.Show(this, "Select a rig first.", "GameVault"); return; }
+            ApiAction("POST", "/api/agent/account/rig/" + GvJson.Int(_rigItems[idx], "rig_id", 0) + "/delete", new Dictionary<string, object>(), null);
+        }
+
+        private void ShowAddIdentityDialog()
+        {
+            using (var dlg = GvModal.CreateDialog("Link Player Handle", 380, 260))
+            {
+                int y = 14;
+                var tbPlat = GvModal.AddTextRow(dlg, ref y, "Platform / Store (e.g. Steam, Roblox, Riot)", "Steam");
+                var tbName = GvModal.AddTextRow(dlg, ref y, "Player Handle / Username", "");
+                var tbExt = GvModal.AddTextRow(dlg, ref y, "External ID (optional)", "");
+                var okBtn = GvDarkTheme.MakeBtn("Link Handle", true); okBtn.Left = 240; okBtn.Top = y + 4;
+                okBtn.Click += delegate
+                {
+                    if (ApiAction("POST", "/api/agent/account/identity/save", new Dictionary<string, object> {
+                        { "platform_name", tbPlat.Text.Trim() }, { "player_name", tbName.Text.Trim() }, { "external_id", tbExt.Text.Trim() }
+                    }, null)) dlg.Close();
+                };
+                dlg.Controls.Add(okBtn);
+                dlg.ShowDialog(this);
+            }
+        }
+
+        private void DeleteSelectedIdentity()
+        {
+            int idx = SelectedIndex(_dgIdentities, _identityItems.Count);
+            if (idx < 0) { MessageBox.Show(this, "Select a player identity first.", "GameVault"); return; }
+            ApiAction("POST", "/api/agent/account/identity/" + GvJson.Int(_identityItems[idx], "identity_id", 0) + "/delete", new Dictionary<string, object>(), null);
+        }
+
+        private void ShowAddRuleDialog()
+        {
+            using (var dlg = GvModal.CreateDialog("Add Custom Process Rule", 420, 420))
+            {
+                int y = 12;
+                var tbExe = GvModal.AddTextRow(dlg, ref y, "Executable Name (e.g. game.exe)", "");
+                var tbWin = GvModal.AddTextRow(dlg, ref y, "Window Title Match (optional)", "");
+                var tbTitle = GvModal.AddTextRow(dlg, ref y, "Game Title", "");
+                var tbDev = GvModal.AddTextRow(dlg, ref y, "Developer (optional)", "");
+                var tbGen = GvModal.AddTextRow(dlg, ref y, "Genre", "Action");
+                var cbPre = GvModal.AddComboRow(dlg, ref y, "Graphics Preset", new string[] { "Low", "Medium", "High", "Ultra", "Custom" }, "High");
+                var okBtn = GvDarkTheme.MakeBtn("Save Rule", true); okBtn.Left = 280; okBtn.Top = y + 4;
+                okBtn.Click += delegate
+                {
+                    if (ApiAction("POST", "/api/agent/rules/save", new Dictionary<string, object> {
+                        { "exe", tbExe.Text.Trim() }, { "window_match", tbWin.Text.Trim() },
+                        { "title", tbTitle.Text.Trim() }, { "developer", tbDev.Text.Trim() },
+                        { "genre", tbGen.Text.Trim() }, { "graphics_preset", cbPre.SelectedItem.ToString() }
+                    }, null)) dlg.Close();
+                };
+                dlg.Controls.Add(okBtn);
+                dlg.ShowDialog(this);
+            }
+        }
+
+        private void DeleteSelectedRule()
+        {
+            int idx = SelectedIndex(_dgRules, _ruleItems.Count);
+            if (idx < 0) { MessageBox.Show(this, "Select a rule first.", "GameVault"); return; }
+            ApiAction("POST", "/api/agent/rules/" + GvJson.Str(_ruleItems[idx], "id") + "/delete", new Dictionary<string, object>(), null);
+        }
+
+        private void CheckForUpdatesFromSite()
+        {
+            if (_bridge.Api == null)
+            {
+                MessageBox.Show(this, "API client is not ready yet.", "GameVault Updates", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+            Cursor = Cursors.WaitCursor;
+            try
+            {
+                var ver = _bridge.Api.Request("GET", "/api/agent/version", null);
+                if (ver == null || !GvJson.Bool(ver, "ok"))
+                {
+                    MessageBox.Show(this, "Could not reach " + _bridge.PublicUrl + " to check for updates.", "GameVault Updates", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    return;
+                }
+                string rSha = GvJson.Str(ver, "windows_sha256");
+                string rUrl = GvJson.Str(ver, "windows_url");
+                string rVer = GvJson.Str(ver, "version");
+                if (string.IsNullOrEmpty(rVer)) rVer = GvConst.AppVersion;
+                string localSha = GvUpdater.ComputeBasePeSha256File(_bridge.SelfPath);
+
+                if (string.IsNullOrEmpty(rSha))
+                {
+                    MessageBox.Show(this, "The server did not publish a Windows update package.", "GameVault Updates", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    return;
+                }
+                if (!string.IsNullOrEmpty(localSha) && string.Equals(rSha, localSha, StringComparison.OrdinalIgnoreCase))
+                {
+                    MessageBox.Show(this, string.Format("You are up to date (v{0}).\nServer: {1}\nSHA-256: {2}...", rVer, _bridge.PublicUrl, rSha.Substring(0, Math.Min(12, rSha.Length))), "GameVault Updates", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    return;
+                }
+                if (MessageBox.Show(this, string.Format("A newer companion build is available on {0} (v{1}).\n\nDownload and install now? The app will restart automatically.", _bridge.PublicUrl, rVer), "Update Available", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
+                {
+                    return;
+                }
+                if (GvUpdater.TryDownloadAndStage(_bridge.Api, _bridge.SelfPath, rSha, rUrl))
+                {
+                    GvWindowsIntegration.RegisterAutoStartupAndShortcuts(_bridge.SelfPath, _bridge.UserName);
+                    _bridge.RestartArgsAfterUpdate = "--show-ui --post-update --wait-pid " + Process.GetCurrentProcess().Id;
+                    _bridge.RequestExit();
+                }
+                else
+                {
+                    MessageBox.Show(this, "Failed to download or verify the update from the server.", "GameVault Updates", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                }
+            }
+            finally { Cursor = Cursors.Default; }
         }
     }
 
@@ -3607,6 +4884,8 @@ namespace GameVaultCompanion
                         else { overlayForm.Show(); overlayForm.BringToFront(); }
                     };
 
+                    bridge.Api = api;
+                    bridge.SelfPath = selfPath;
                     mainForm = new GvCompanionForm(bridge, appIco, toggleOverlay, openWeb);
                     overlayForm = new GvOverlayForm(showMain);
 
@@ -3800,7 +5079,7 @@ namespace GameVaultCompanion
                         frRows.Add(new string[] { (GvJson.Str(fr, "first_name") + " " + GvJson.Str(fr, "last_name")).Trim(), GvJson.Str(fr, "status"), GvJson.Int(fr, "entries_count", 0).ToString(), string.Format("{0:0.0} h", GvJson.Dbl(fr, "hours_total", 0)) });
                     }
 
-                    bridge.UpdateOverview(uLabel, selRig, idTxt, rigChoices, libRows, instRows, sessRows, statRows, rigRows, frRows);
+                    bridge.UpdateOverview(cachedOv, uLabel, selRig, idTxt, rigChoices, libRows, instRows, sessRows, statRows, rigRows, frRows);
                 };
 
                 Action<GvRunningSession> flushSession = delegate(GvRunningSession sess)
@@ -4063,6 +5342,7 @@ namespace GameVaultCompanion
                 }
                 finally
                 {
+                    if (!string.IsNullOrEmpty(bridge.RestartArgsAfterUpdate)) restartArgsAfterExit = bridge.RestartArgsAfterUpdate;
                     if (current != null) flushSession(current);
                     bridge.RequestExit();
                     try { uiThread.Join(1500); } catch { }

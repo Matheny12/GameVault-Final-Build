@@ -165,9 +165,14 @@ EXCLUDED_NAMES = {
     "chrome", "chromium", "google-chrome", "brave", "firefox", "safari", "msedge",
     "code", "cursor", "antigravity", "terminal", "gnome-terminal", "konsole", "kitty",
     "alacritty", "wezterm", "iterm2", "finder", "dock", "windowserver", "loginwindow",
-    "steam", "steamwebhelper", "steamservice", "gamescope", "reaper", "pressure-vessel",
-    "wineserver", "wine-preloader", "wine64-preloader", "heroic", "lutris", "discord",
-    "spotify", "slack", "obs", "eoshost", "beservice", "easyanticheat", "upc",
+    "steam", "steamwebhelper", "steamservice", "steamerrorreporter", "gameoverlayui", "gamescope", "reaper", "pressure-vessel",
+    "wineserver", "wine-preloader", "wine64-preloader", "heroic", "lutris", "bottles", "legendary", "rare", "playnite",
+    "epicgameslauncher", "epicwebhelper", "eadesktop", "ealauncher", "eabackgroundservice", "origin",
+    "galaxyclient", "goggalaxy", "riotclientservices", "riotclientux", "battle.net", "ubisoftconnect", "ubisoftgamelauncher",
+    "minecraftlauncher", "prismlauncher", "modrinth", "modrinth-app", "curseforge", "atlauncher", "multimc", "itch",
+    "xboxpcapp", "gamelaunchhelper", "robloxplayerlauncher", "rockstarlauncher", "socialclubhelper",
+    "unrealcefsubprocess", "qtwebengineprocess", "crashpad_handler", "crashreportclient",
+    "discord", "spotify", "slack", "obs", "eoshost", "beservice", "easyanticheat", "upc",
 }
 
 
@@ -427,6 +432,8 @@ def get_installed_games():
         for app_path in glob.glob("/Applications/*.app") + glob.glob(os.path.expanduser("~/Applications/*.app")):
             bname = os.path.basename(app_path)[:-4]
             low = bname.lower()
+            if "launcher" in low:
+                continue
             if any(g in low for g in ("minecraft", "roblox", "balatro", "stardew", "terraria", "factorio", "hades", "celeste", "hollow knight", "league of legends")):
                 add_game(bname, "macOS App", bname, "Indie", bname + ".app", app_path)
 
@@ -566,7 +573,7 @@ def detect_active_game(installed_games, custom_rules, known_games):
         if p["pid"] == my_pid:
             return False
         low = (p["name"] or "").lower()
-        if low in EXCLUDED_NAMES:
+        if low in EXCLUDED_NAMES or "launcher" in low:
             return False
         if "desktop_companion.py" in (p["cmd"] or ""):
             return False
@@ -815,7 +822,7 @@ class CompanionAgent:
         self.api.request("POST", "/api/agent/installed-games", body)
         self.last_scan_at = time.time()
 
-    def try_self_update(self, cu):
+    def try_self_update(self, cu, force=False):
         if not isinstance(cu, dict) or self.viewer_only or self.current_session:
             return False
         remote_sha = (cu.get("companion_py_sha256") or "").strip().lower()
@@ -823,7 +830,7 @@ class CompanionAgent:
         if not remote_sha or not self.local_sha256 or remote_sha == self.local_sha256.lower():
             return False
         now = time.time()
-        if (now - self.last_update_attempt) < 300.0:
+        if not force and (now - self.last_update_attempt) < 300.0:
             return False
         self.last_update_attempt = now
 
@@ -1153,6 +1160,22 @@ def run_tk_companion(agent):
             agent.cmd_q.put(("scan", None))
             agent.cmd_q.put(("refresh", None))
 
+    def on_check_updates():
+        ver = agent.api.request("GET", "/api/agent/version")
+        if not ver or not ver.get("ok"):
+            messagebox.showwarning("GameVault Updates", f"Could not reach {agent.api.server_url}.", parent=root)
+            return
+        r_sha = (ver.get("companion_py_sha256") or "").strip().lower()
+        if r_sha and agent.local_sha256 and r_sha == agent.local_sha256.lower():
+            messagebox.showinfo("GameVault Updates", f"You are up to date (v{ver.get('version', APP_VERSION)}).", parent=root)
+            return
+        if messagebox.askyesno("Update Available", f"A newer version is available on {agent.api.server_url}. Download and restart now?", parent=root):
+            if agent.try_self_update(ver, force=True):
+                root.destroy()
+            else:
+                messagebox.showerror("GameVault Updates", "Update download/verification failed (or a session is currently active).", parent=root)
+
+    mk_btn("Check Updates", on_check_updates).pack(side="left", padx=4)
     mk_btn("Switch Account", on_switch_account).pack(side="left", padx=4)
 
     nb = ttk.Notebook(root)

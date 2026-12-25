@@ -2168,11 +2168,16 @@ def api_agent_overview():
     global_state = monitor_service.read_state()
 
     library_rows = q(
-        """SELECT e.entry_id, g.title, e.storefront, p.name AS platform, e.status, e.rating,
+        """SELECT e.entry_id, e.game_id, e.platform_id, e.ownership_fmt, g.title, g.release_year,
+                  g.est_hours, g.game_type, d.name AS developer, gen.name AS genre,
+                  e.storefront, p.name AS platform, p.platform_type, e.status, e.rating,
                   pr.hours_played, pr.completion_pct
            FROM USER_LIB_ENTRY e
                 JOIN GAME g ON g.game_id = e.game_id
+                JOIN DEVELOPER d ON d.dev_id = g.dev_id
                 JOIN PLATFORM p ON p.platform_id = e.platform_id
+                LEFT JOIN GAME_GENRE gg ON gg.game_id = g.game_id AND gg.is_primary = TRUE
+                LEFT JOIN GENRE gen ON gen.genre_id = gg.genre_id
                 JOIN LIB_ENTRY_PROGRESS pr ON pr.entry_id = e.entry_id
            WHERE e.user_id = %s
            ORDER BY (e.status = 'Playing') DESC, pr.hours_played DESC, g.title""",
@@ -2199,38 +2204,146 @@ def api_agent_overview():
         (user_id,),
     )
     identities = q(
-        "SELECT platform_name, player_name, external_id, source FROM PLAYER_IDENTITY WHERE user_id = %s ORDER BY platform_name, player_name",
+        "SELECT identity_id, platform_name, player_name, external_id, source FROM PLAYER_IDENTITY WHERE user_id = %s ORDER BY platform_name, player_name",
         (user_id,),
     )
     stat_rows = q(
-        """SELECT g.title AS game_title, gs.player_name, gs.category, gs.stat_label,
+        """SELECT gs.stat_id, gs.entry_id, g.title AS game_title, gs.player_name, gs.category, gs.stat_label,
                   gs.stat_value, gs.stat_unit, gs.source, gs.captured_at
            FROM GAME_STAT gs
                 JOIN USER_LIB_ENTRY e ON e.entry_id = gs.entry_id
                 JOIN GAME g ON g.game_id = e.game_id
            WHERE e.user_id = %s AND gs.session_num IS NULL
-           ORDER BY gs.captured_at DESC LIMIT 50""",
+           ORDER BY gs.captured_at DESC LIMIT 100""",
         (user_id,),
     )
     friend_rows = q(
-        """SELECT u.user_id, u.first_name, u.last_name, f.status,
+        """SELECT u.user_id, u.first_name, u.last_name, u.email, f.status, f.nickname,
                   'outgoing' AS direction,
                   (SELECT COUNT(*) FROM USER_LIB_ENTRY e WHERE e.user_id = u.user_id) AS entries_count,
-                  (SELECT COALESCE(ROUND(SUM(hours_played)::numeric, 1), 0) FROM LIB_ENTRY_PROGRESS pr WHERE pr.user_id = u.user_id) AS hours_total
+                  (SELECT COALESCE(ROUND(SUM(hours_played)::numeric, 1), 0) FROM LIB_ENTRY_PROGRESS pr WHERE pr.user_id = u.user_id) AS hours_total,
+                  (SELECT STRING_AGG(DISTINCT pid.player_name, ', ') FROM PLAYER_IDENTITY pid WHERE pid.user_id = u.user_id) AS handles
            FROM FRIENDSHIP f
                 JOIN USERS u ON u.user_id = f.friend_user_id
            WHERE f.user_id = %s
            UNION ALL
-           SELECT u.user_id, u.first_name, u.last_name, 'Incoming' AS status,
+           SELECT u.user_id, u.first_name, u.last_name, u.email, 'Incoming' AS status, f.nickname,
                   'incoming' AS direction,
                   (SELECT COUNT(*) FROM USER_LIB_ENTRY e WHERE e.user_id = u.user_id) AS entries_count,
-                  (SELECT COALESCE(ROUND(SUM(hours_played)::numeric, 1), 0) FROM LIB_ENTRY_PROGRESS pr WHERE pr.user_id = u.user_id) AS hours_total
+                  (SELECT COALESCE(ROUND(SUM(hours_played)::numeric, 1), 0) FROM LIB_ENTRY_PROGRESS pr WHERE pr.user_id = u.user_id) AS hours_total,
+                  (SELECT STRING_AGG(DISTINCT pid.player_name, ', ') FROM PLAYER_IDENTITY pid WHERE pid.user_id = u.user_id) AS handles
            FROM FRIENDSHIP f
                 JOIN USERS u ON u.user_id = f.user_id
            WHERE f.friend_user_id = %s
              AND NOT EXISTS (SELECT 1 FROM FRIENDSHIP f2 WHERE f2.user_id = %s AND f2.friend_user_id = f.user_id)
            ORDER BY status, first_name, last_name""",
         (user_id, user_id, user_id),
+    )
+
+    dash_totals = q(
+        """SELECT COUNT(*) AS total_entries,
+                  COUNT(*) FILTER (WHERE e.status = 'Completed') AS completed,
+                  COALESCE(100.0 * COUNT(*) FILTER (WHERE e.status = 'Completed') / NULLIF(COUNT(*), 0), 0) AS completion_rate,
+                  AVG(e.rating) AS avg_rating,
+                  COALESCE(SUM(pr.hours_played), 0) AS total_hours,
+                  COALESCE(MAX(pr.hours_played), 0) AS longest_played,
+                  COUNT(*) FILTER (WHERE e.status = 'Backlog') AS backlog,
+                  COUNT(*) FILTER (WHERE e.status = 'Playing') AS playing,
+                  COUNT(*) FILTER (WHERE e.status = 'Dropped') AS dropped
+           FROM USER_LIB_ENTRY e JOIN LIB_ENTRY_PROGRESS pr ON pr.entry_id = e.entry_id
+           WHERE e.user_id = %s""",
+        (user_id,),
+        one=True,
+    ) or {}
+    dash_genres = q(
+        """SELECT gen.name, COUNT(*) AS games, COALESCE(SUM(pr.hours_played), 0) AS hours
+           FROM USER_LIB_ENTRY e JOIN LIB_ENTRY_PROGRESS pr ON pr.entry_id = e.entry_id
+                JOIN GAME_GENRE gg ON gg.game_id = e.game_id AND gg.is_primary = TRUE
+                JOIN GENRE gen ON gen.genre_id = gg.genre_id
+           WHERE e.user_id = %s GROUP BY gen.genre_id, gen.name ORDER BY hours DESC, games DESC""",
+        (user_id,),
+    )
+    dash_top = q(
+        """SELECT g.title, pr.hours_played, pr.completion_pct, e.status
+           FROM LIB_ENTRY_PROGRESS pr JOIN USER_LIB_ENTRY e ON e.entry_id = pr.entry_id
+                JOIN GAME g ON g.game_id = e.game_id
+           WHERE e.user_id = %s AND pr.hours_played > 0 ORDER BY pr.hours_played DESC LIMIT 8""",
+        (user_id,),
+    )
+    perf_rows = q(
+        """SELECT r.rig_name, g.title, COUNT(*) AS sessions,
+                  ROUND(AVG(s.avg_cpu)::numeric, 1) AS cpu,
+                  ROUND(AVG(s.avg_gpu)::numeric, 1) AS gpu,
+                  ROUND(AVG(s.avg_fps)::numeric, 1) AS fps,
+                  MAX(s.peak_vram) AS max_vram
+           FROM PLAY_SESSION s
+                JOIN USER_LIB_ENTRY e ON e.entry_id = s.entry_id
+                JOIN GAME g ON g.game_id = e.game_id
+                JOIN RIG_PROFILE r ON r.rig_id = s.rig_id
+           WHERE e.user_id = %s
+           GROUP BY r.rig_name, g.game_id, g.title
+           ORDER BY r.rig_name, gpu DESC""",
+        (user_id,),
+    )
+    for pr in perf_rows:
+        cval, gval = float(pr["cpu"] or 0), float(pr["gpu"] or 0)
+        pr["verdict"] = "GPU-bound" if gval >= cval + 10 else ("CPU-bound" if cval >= gval + 10 else "Balanced")
+
+    cat_games = q(
+        """SELECT g.game_id, g.title, g.release_year, g.est_hours, g.game_type, d.name AS developer, d.dev_id,
+                  b.metacritic, x.expansion_type, x.base_game_id, bg.title AS base_title,
+                  STRING_AGG(gen.name, ', ' ORDER BY gg.is_primary DESC, gen.name) AS genres,
+                  (SELECT COUNT(*) FROM USER_LIB_ENTRY e WHERE e.game_id = g.game_id) AS owners
+           FROM GAME g JOIN DEVELOPER d ON d.dev_id = g.dev_id
+                LEFT JOIN BASE_GAME b ON b.game_id = g.game_id
+                LEFT JOIN DLC_EXPANSION x ON x.game_id = g.game_id
+                LEFT JOIN GAME bg ON bg.game_id = x.base_game_id
+                LEFT JOIN GAME_GENRE gg ON gg.game_id = g.game_id
+                LEFT JOIN GENRE gen ON gen.genre_id = gg.genre_id
+           GROUP BY g.game_id, d.name, d.dev_id, b.metacritic, x.expansion_type, x.base_game_id, bg.title
+           ORDER BY g.title"""
+    )
+    cat_devs = q(
+        """SELECT d.dev_id, d.name, d.country, COUNT(g.game_id) AS games
+           FROM DEVELOPER d LEFT JOIN GAME g ON g.dev_id = d.dev_id
+           GROUP BY d.dev_id ORDER BY d.name"""
+    )
+    cat_genres = q(
+        """SELECT gen.genre_id, gen.name, COUNT(gg.game_id) AS games
+           FROM GENRE gen LEFT JOIN GAME_GENRE gg ON gg.genre_id = gen.genre_id
+           GROUP BY gen.genre_id ORDER BY gen.name"""
+    )
+    cat_platforms = q(
+        """SELECT p.platform_id, p.name, p.platform_type, COUNT(e.entry_id) AS entries
+           FROM PLATFORM p LEFT JOIN USER_LIB_ENTRY e ON e.platform_id = p.platform_id
+           GROUP BY p.platform_id ORDER BY p.name"""
+    )
+    watchers = q(
+        """SELECT w.watcher_id, w.entry_id, w.game_title, w.player_name, w.stat_key, w.stat_label,
+                  w.stat_unit, w.category, w.source_type, w.source_target, w.extractor, w.enabled,
+                  g.title AS linked_title
+           FROM STAT_WATCHER w
+           LEFT JOIN USER_LIB_ENTRY e ON e.entry_id = w.entry_id
+           LEFT JOIN GAME g ON g.game_id = e.game_id
+           WHERE w.user_id = %s ORDER BY w.created_at DESC""",
+        (user_id,),
+    )
+    peers = q(
+        """SELECT sp.peer_id, sp.entry_id, sp.peer_name, sp.peer_source, sp.matched_user_id,
+                  g.title AS game_title, e.storefront,
+                  u.first_name AS matched_first, u.last_name AS matched_last
+           FROM SESSION_PEER sp
+           JOIN USER_LIB_ENTRY e ON e.entry_id = sp.entry_id
+           JOIN GAME g ON g.game_id = e.game_id
+           LEFT JOIN USERS u ON u.user_id = sp.matched_user_id
+           WHERE e.user_id = %s AND sp.session_num IS NULL
+           ORDER BY sp.last_seen DESC LIMIT 60""",
+        (user_id,),
+    )
+    logins = q(
+        """SELECT login_id, logged_in_at, is_active, rig_name
+           FROM USER_LOGIN WHERE user_id = %s ORDER BY logged_in_at DESC LIMIT 10""",
+        (user_id,),
     )
 
     known_rigs = monitor_service.build_known_rigs(state, rig_rows)
@@ -2257,9 +2370,18 @@ def api_agent_overview():
         "library": [
             {
                 "entry_id": r["entry_id"],
+                "game_id": r["game_id"],
+                "platform_id": r["platform_id"],
+                "ownership_fmt": r["ownership_fmt"],
                 "title": r["title"],
+                "release_year": int(r["release_year"] or 0),
+                "est_hours": float(r["est_hours"] or 0),
+                "game_type": r["game_type"],
+                "developer": r["developer"],
+                "genre": r["genre"] or "",
                 "storefront": r["storefront"],
                 "platform": r["platform"],
+                "platform_type": r["platform_type"],
                 "status": r["status"],
                 "rating": r["rating"],
                 "hours_played": float(r["hours_played"] or 0),
@@ -2287,6 +2409,8 @@ def api_agent_overview():
         "identities": [dict(r) for r in identities],
         "game_stats": [
             {
+                "stat_id": r["stat_id"],
+                "entry_id": r["entry_id"],
                 "game_title": r["game_title"],
                 "player_name": r["player_name"] or "",
                 "category": r["category"],
@@ -2299,14 +2423,114 @@ def api_agent_overview():
         ],
         "friends": [
             {
+                "user_id": r["user_id"],
                 "first_name": r["first_name"],
                 "last_name": r["last_name"],
+                "email": r["email"] or "",
+                "nickname": r["nickname"] or "",
+                "handles": r["handles"] or "",
                 "status": r["status"],
                 "direction": r["direction"],
                 "entries_count": int(r["entries_count"] or 0),
                 "hours_total": float(r["hours_total"] or 0),
             }
             for r in friend_rows
+        ],
+        "dashboard": {
+            "total_entries": int(dash_totals.get("total_entries") or 0),
+            "completed": int(dash_totals.get("completed") or 0),
+            "completion_rate": round(float(dash_totals.get("completion_rate") or 0), 1),
+            "avg_rating": round(float(dash_totals["avg_rating"]), 1) if dash_totals.get("avg_rating") is not None else None,
+            "total_hours": round(float(dash_totals.get("total_hours") or 0), 1),
+            "longest_played": round(float(dash_totals.get("longest_played") or 0), 1),
+            "backlog": int(dash_totals.get("backlog") or 0),
+            "playing": int(dash_totals.get("playing") or 0),
+            "dropped": int(dash_totals.get("dropped") or 0),
+            "genres": [
+                {"name": g_row["name"], "games": int(g_row["games"]), "hours": round(float(g_row["hours"] or 0), 1)}
+                for g_row in dash_genres
+            ],
+            "top_games": [
+                {
+                    "title": t_row["title"],
+                    "hours_played": round(float(t_row["hours_played"] or 0), 1),
+                    "completion_pct": round(float(t_row["completion_pct"] or 0), 1),
+                    "status": t_row["status"],
+                }
+                for t_row in dash_top
+            ],
+        },
+        "performance": [
+            {
+                "rig_name": p_row["rig_name"],
+                "title": p_row["title"],
+                "sessions": int(p_row["sessions"]),
+                "cpu": float(p_row["cpu"] or 0),
+                "gpu": float(p_row["gpu"] or 0),
+                "fps": float(p_row["fps"] or 0),
+                "max_vram": int(p_row["max_vram"] or 0),
+                "verdict": p_row["verdict"],
+            }
+            for p_row in perf_rows
+        ],
+        "catalog": {
+            "games": [
+                {
+                    "game_id": g_row["game_id"],
+                    "title": g_row["title"],
+                    "release_year": int(g_row["release_year"]),
+                    "est_hours": float(g_row["est_hours"]),
+                    "game_type": g_row["game_type"],
+                    "developer": g_row["developer"],
+                    "dev_id": g_row["dev_id"],
+                    "metacritic": g_row["metacritic"],
+                    "expansion_type": g_row["expansion_type"] or "",
+                    "base_title": g_row["base_title"] or "",
+                    "genres": g_row["genres"] or "",
+                    "owners": int(g_row["owners"] or 0),
+                }
+                for g_row in cat_games
+            ],
+            "developers": [dict(d) for d in cat_devs],
+            "genres": [dict(gn) for gn in cat_genres],
+            "platforms": [dict(pl) for pl in cat_platforms],
+        },
+        "watchers": [
+            {
+                "watcher_id": w["watcher_id"],
+                "entry_id": w["entry_id"],
+                "game_title": w["linked_title"] or w["game_title"],
+                "player_name": w["player_name"] or "",
+                "stat_label": w["stat_label"],
+                "stat_unit": w["stat_unit"] or "",
+                "category": w["category"],
+                "source_type": w["source_type"],
+                "source_target": w["source_target"],
+                "extractor": w["extractor"],
+                "enabled": bool(w["enabled"]),
+            }
+            for w in watchers
+        ],
+        "peers": [
+            {
+                "peer_id": p["peer_id"],
+                "entry_id": p["entry_id"],
+                "peer_name": p["peer_name"],
+                "peer_source": p["peer_source"],
+                "game_title": p["game_title"],
+                "storefront": p["storefront"],
+                "matched_name": (f"{p['matched_first']} {p['matched_last']}".strip() if p["matched_first"] else ""),
+            }
+            for p in peers
+        ],
+        "logins": [
+            {
+                "login_id": lg["login_id"],
+                "logged_in_at": lg["logged_in_at"].strftime("%b %d, %Y %H:%M"),
+                "is_active": bool(lg["is_active"]),
+                "rig_name": lg["rig_name"] or "",
+            }
+            for lg in logins
         ],
     })
 
@@ -2855,6 +3079,670 @@ def api_agent_status():
         "public_url": global_state.get("public_url"),
         "recent_sessions": recent,
     })
+
+
+def _require_agent_user():
+    if g.db_down:
+        return None, (jsonify({"ok": False, "error": g.db_down}), 503)
+    user_id = _agent_user_id()
+    if not user_id:
+        return None, (jsonify({"ok": False, "error": "No user associated with this monitor key."}), 401)
+    return user_id, None
+
+
+@app.post("/api/agent/library/add")
+def api_agent_library_add():
+    user_id, err = _require_agent_user()
+    if err:
+        return err
+    d = request.get_json(silent=True) or {}
+    game_id = d.get("game_id")
+    platform_id = d.get("platform_id")
+    ownership_fmt = (d.get("ownership_fmt") or "Digital").strip()
+    storefront = (d.get("storefront") or "").strip()
+    status = (d.get("status") or "Backlog").strip()
+    if not game_id or not platform_id or not storefront:
+        return jsonify({"ok": False, "error": "Game, platform, and storefront are required."}), 400
+    try:
+        ex(
+            """INSERT INTO USER_LIB_ENTRY(user_id, game_id, platform_id, ownership_fmt, storefront, status)
+               VALUES (%s, %s, %s, %s, %s, %s)""",
+            (user_id, int(game_id), int(platform_id), ownership_fmt, storefront, status),
+        )
+        return jsonify({"ok": True})
+    except psycopg.errors.UniqueViolation:
+        return jsonify({"ok": False, "error": "You already own this game on that platform and storefront."}), 400
+    except DBError as e:
+        return jsonify({"ok": False, "error": str(e)}), 400
+
+
+@app.post("/api/agent/library/<int:entry_id>/edit")
+def api_agent_library_edit(entry_id):
+    user_id, err = _require_agent_user()
+    if err:
+        return err
+    d = request.get_json(silent=True) or {}
+    status = (d.get("status") or "").strip()
+    rating = d.get("rating")
+    rating_val = None if (rating is None or str(rating).strip() == "") else int(rating)
+    try:
+        ex(
+            "UPDATE USER_LIB_ENTRY SET status = %s, rating = %s WHERE entry_id = %s AND user_id = %s",
+            (status, rating_val, entry_id, user_id),
+        )
+        return jsonify({"ok": True})
+    except DBError as e:
+        return jsonify({"ok": False, "error": str(e)}), 400
+
+
+@app.post("/api/agent/library/<int:entry_id>/delete")
+def api_agent_library_delete(entry_id):
+    user_id, err = _require_agent_user()
+    if err:
+        return err
+    ex("DELETE FROM USER_LIB_ENTRY WHERE entry_id = %s AND user_id = %s", (entry_id, user_id))
+    return jsonify({"ok": True})
+
+
+@app.get("/api/agent/library/<int:entry_id>")
+def api_agent_library_detail(entry_id):
+    user_id, err = _require_agent_user()
+    if err:
+        return err
+    entry = q(
+        """SELECT e.entry_id, g.title, g.est_hours, g.release_year, p.name AS platform, d.name AS developer,
+                  e.storefront, e.ownership_fmt, e.status, e.rating, pr.hours_played, pr.completion_pct
+           FROM USER_LIB_ENTRY e JOIN GAME g ON g.game_id = e.game_id
+                JOIN PLATFORM p ON p.platform_id = e.platform_id
+                JOIN DEVELOPER d ON d.dev_id = g.dev_id
+                JOIN LIB_ENTRY_PROGRESS pr ON pr.entry_id = e.entry_id
+           WHERE e.entry_id = %s AND e.user_id = %s""",
+        (entry_id, user_id),
+        one=True,
+    )
+    if not entry:
+        return jsonify({"ok": False, "error": "Library entry not found."}), 404
+    sessions = q(
+        """SELECT s.session_num, s.start_time, s.end_time, s.avg_fps, s.avg_cpu, s.avg_gpu,
+                  s.peak_vram, s.driver_version, s.game_version, s.graphics_preset, s.player_name, r.rig_name,
+                  GREATEST(1, ROUND(EXTRACT(EPOCH FROM (s.end_time - s.start_time)) / 60))::int AS minutes
+           FROM PLAY_SESSION s JOIN RIG_PROFILE r ON r.rig_id = s.rig_id
+           WHERE s.entry_id = %s ORDER BY s.session_num DESC LIMIT 50""",
+        (entry_id,),
+    )
+    stats = q(
+        """SELECT stat_id, player_name, stat_label, stat_value, stat_unit, category, source
+           FROM GAME_STAT WHERE entry_id = %s AND session_num IS NULL
+           ORDER BY category, stat_label""",
+        (entry_id,),
+    )
+    return jsonify({
+        "ok": True,
+        "entry": {
+            "entry_id": entry["entry_id"],
+            "title": entry["title"],
+            "developer": entry["developer"],
+            "release_year": int(entry["release_year"]),
+            "est_hours": float(entry["est_hours"]),
+            "platform": entry["platform"],
+            "storefront": entry["storefront"],
+            "ownership_fmt": entry["ownership_fmt"],
+            "status": entry["status"],
+            "rating": entry["rating"],
+            "hours_played": float(entry["hours_played"] or 0),
+            "completion_pct": float(entry["completion_pct"] or 0),
+        },
+        "sessions": [
+            {
+                "session_num": s["session_num"],
+                "rig_name": s["rig_name"],
+                "start_time": s["start_time"].strftime("%b %d %H:%M"),
+                "minutes": int(s["minutes"]),
+                "avg_fps": float(s["avg_fps"]),
+                "avg_cpu": float(s["avg_cpu"]),
+                "avg_gpu": float(s["avg_gpu"]),
+                "peak_vram": int(s["peak_vram"]),
+                "graphics_preset": s["graphics_preset"],
+                "driver_version": s["driver_version"],
+                "game_version": s["game_version"],
+                "player_name": s["player_name"] or "",
+            }
+            for s in sessions
+        ],
+        "stats": [dict(st) for st in stats],
+    })
+
+
+@app.post("/api/agent/sessions/new")
+def api_agent_session_create():
+    user_id, err = _require_agent_user()
+    if err:
+        return err
+    d = request.get_json(silent=True) or {}
+    entry_id = d.get("entry_id")
+    rig_id = d.get("rig_id")
+    if not entry_id or not rig_id:
+        return jsonify({"ok": False, "error": "PC game entry and rig are required."}), 400
+    try:
+        start = datetime.fromisoformat((d.get("start_time") or "").strip())
+        end = datetime.fromisoformat((d.get("end_time") or "").strip())
+    except ValueError:
+        return jsonify({"ok": False, "error": "Invalid start or end time (use YYYY-MM-DDTHH:MM)."}), 400
+    if end <= start:
+        return jsonify({"ok": False, "error": "End time must be after start time."}), 400
+    try:
+        with tx() as cur:
+            cur.execute(
+                """INSERT INTO PLAY_SESSION(entry_id, rig_id, start_time, end_time,
+                       avg_fps, avg_cpu, avg_gpu, peak_vram, driver_version, game_version, graphics_preset)
+                   VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING session_num""",
+                (
+                    int(entry_id), int(rig_id), start, end,
+                    float(d.get("avg_fps") or 60), float(d.get("avg_cpu") or 25),
+                    float(d.get("avg_gpu") or 50), int(d.get("peak_vram") or 2048),
+                    (d.get("driver_version") or "Unknown").strip(),
+                    (d.get("game_version") or "1.0").strip(),
+                    (d.get("graphics_preset") or "High").strip(),
+                ),
+            )
+            snum = cur.fetchone()["session_num"]
+        return jsonify({"ok": True, "session_num": snum})
+    except DBError as e:
+        return jsonify({"ok": False, "error": str(e)}), 400
+
+
+@app.post("/api/agent/sessions/<int:entry_id>/<int:num>/delete")
+def api_agent_session_delete(entry_id, num):
+    user_id, err = _require_agent_user()
+    if err:
+        return err
+    ex(
+        """DELETE FROM PLAY_SESSION s USING USER_LIB_ENTRY e
+           WHERE e.entry_id = s.entry_id AND s.entry_id = %s AND s.session_num = %s AND e.user_id = %s""",
+        (entry_id, num, user_id),
+    )
+    return jsonify({"ok": True})
+
+
+@app.post("/api/agent/catalog/game/save")
+def api_agent_catalog_game_save():
+    _, err = _require_agent_user()
+    if err:
+        return err
+    d = request.get_json(silent=True) or {}
+    title = monitor_service.clean_game_title(d.get("title") or "")[:150]
+    if not title:
+        return jsonify({"ok": False, "error": "Title is required."}), 400
+    kind = (d.get("game_type") or "BASE").strip().upper()
+    genre_id = d.get("primary_genre")
+    if not genre_id:
+        return jsonify({"ok": False, "error": "Primary genre is required."}), 400
+    try:
+        with tx() as cur:
+            cur.execute(
+                """INSERT INTO GAME(title, release_year, est_hours, dev_id, game_type)
+                   VALUES (%s, %s, %s, %s, %s) RETURNING game_id""",
+                (title, int(d.get("release_year") or 2024), float(d.get("est_hours") or 10), int(d.get("dev_id")), kind),
+            )
+            gid = cur.fetchone()["game_id"]
+            if kind == "BASE":
+                mc = d.get("metacritic")
+                cur.execute(
+                    "INSERT INTO BASE_GAME(game_id, metacritic) VALUES (%s, %s)",
+                    (gid, None if (mc is None or str(mc).strip() == "") else int(mc)),
+                )
+            else:
+                cur.execute(
+                    "INSERT INTO DLC_EXPANSION(game_id, expansion_type, base_game_id) VALUES (%s, %s, %s)",
+                    (gid, (d.get("expansion_type") or "Expansion").strip(), int(d.get("base_game_id"))),
+                )
+            save_genres(cur, gid, [int(genre_id)], int(genre_id))
+        return jsonify({"ok": True, "game_id": gid})
+    except DBError as e:
+        return jsonify({"ok": False, "error": str(e)}), 400
+
+
+@app.post("/api/agent/catalog/game/<int:game_id>/delete")
+def api_agent_catalog_game_delete(game_id):
+    _, err = _require_agent_user()
+    if err:
+        return err
+    if q(
+        """SELECT 1 FROM USER_LIB_ENTRY WHERE game_id = %s
+           OR game_id IN (SELECT game_id FROM DLC_EXPANSION WHERE base_game_id = %s) LIMIT 1""",
+        (game_id, game_id),
+        one=True,
+    ):
+        return jsonify({"ok": False, "error": "This game (or one of its DLCs) is in a library and cannot be deleted."}), 400
+    try:
+        ex("DELETE FROM GAME WHERE game_id = %s", (game_id,))
+        return jsonify({"ok": True})
+    except DBError as e:
+        return jsonify({"ok": False, "error": str(e)}), 400
+
+
+@app.post("/api/agent/catalog/<tab>/save")
+def api_agent_catalog_simple_save(tab):
+    _, err = _require_agent_user()
+    if err:
+        return err
+    if tab not in SIMPLE:
+        return jsonify({"ok": False, "error": "Invalid catalog tab."}), 404
+    table, pk, cols = SIMPLE[tab]
+    d = request.get_json(silent=True) or {}
+    vals = [none_if_blank(str(d.get(c) or "").strip()) for c in cols]
+    rid = d.get("id")
+    try:
+        if rid:
+            ex(f"UPDATE {table} SET {', '.join(c + ' = %s' for c in cols)} WHERE {pk} = %s", vals + [int(rid)])
+        else:
+            ex(f"INSERT INTO {table}({', '.join(cols)}) VALUES ({', '.join(['%s'] * len(cols))})", vals)
+        return jsonify({"ok": True})
+    except DBError as e:
+        return jsonify({"ok": False, "error": str(e)}), 400
+
+
+@app.post("/api/agent/catalog/<tab>/<int:rid>/delete")
+def api_agent_catalog_simple_delete(tab, rid):
+    _, err = _require_agent_user()
+    if err:
+        return err
+    if tab not in SIMPLE:
+        return jsonify({"ok": False, "error": "Invalid catalog tab."}), 404
+    table, pk, _ = SIMPLE[tab]
+    try:
+        ex(f"DELETE FROM {table} WHERE {pk} = %s", (rid,))
+        return jsonify({"ok": True})
+    except DBError as e:
+        return jsonify({"ok": False, "error": str(e)}), 400
+
+
+@app.post("/api/agent/stats/add")
+def api_agent_stats_add():
+    user_id, err = _require_agent_user()
+    if err:
+        return err
+    d = request.get_json(silent=True) or {}
+    entry_id = d.get("entry_id")
+    label = (d.get("stat_label") or "").strip()[:120]
+    val = (d.get("stat_value") or "").strip()[:255]
+    if not entry_id or not label or not val:
+        return jsonify({"ok": False, "error": "Game, stat label, and value are required."}), 400
+    owned = q("SELECT entry_id FROM USER_LIB_ENTRY WHERE entry_id = %s AND user_id = %s", (int(entry_id), user_id), one=True)
+    if not owned:
+        return jsonify({"ok": False, "error": "Library entry not found."}), 404
+    pname = (d.get("player_name") or "").strip()[:100]
+    try:
+        monitor_service.save_game_stats(tx, int(entry_id), None, pname, [{
+            "stat_label": label,
+            "stat_value": val,
+            "stat_unit": (d.get("stat_unit") or "").strip()[:30],
+            "category": (d.get("category") or "Gameplay").strip()[:40],
+            "source": (d.get("source") or "Desktop Companion").strip()[:80],
+            "player_name": pname,
+        }])
+        return jsonify({"ok": True})
+    except DBError as e:
+        return jsonify({"ok": False, "error": str(e)}), 400
+
+
+@app.post("/api/agent/stats/<int:stat_id>/delete")
+def api_agent_stats_delete(stat_id):
+    user_id, err = _require_agent_user()
+    if err:
+        return err
+    with tx() as cur:
+        cur.execute(
+            "DELETE FROM GAME_STAT gs USING USER_LIB_ENTRY e WHERE gs.entry_id = e.entry_id AND gs.stat_id = %s AND e.user_id = %s",
+            (stat_id, user_id),
+        )
+    return jsonify({"ok": True})
+
+
+@app.post("/api/agent/stats/lookup")
+def api_agent_stats_lookup():
+    user_id, err = _require_agent_user()
+    if err:
+        return err
+    d = request.get_json(silent=True) or {}
+    name = (d.get("player_name") or "").strip()
+    service = (d.get("service") or "auto").strip()
+    save = bool(d.get("save"))
+    if not name:
+        return jsonify({"ok": False, "error": "Player name is required."}), 400
+    results = monitor_service.lookup_player_stats_by_name(name, service)
+    if save and results:
+        saved_count = 0
+        for res in results:
+            plat = res.get("platform") or "Online"
+            pname = res.get("player_name") or name
+            ext_id = res.get("external_id")
+            stats_list = res.get("stats") or []
+            monitor_service.sync_player_identities(tx, user_id, [{
+                "platform_name": plat, "player_name": pname, "external_id": ext_id, "source": "manual"
+            }])
+            ent = monitor_service.ensure_game_and_entry(tx, user_id, {
+                "title": plat, "storefront": plat, "developer": plat, "genre": "Action"
+            }, FORMATS, mark_playing=False)
+            saved_count += monitor_service.save_game_stats(tx, ent["entry_id"], None, pname, stats_list)
+        return jsonify({"ok": True, "results": results, "saved": saved_count})
+    return jsonify({"ok": True, "results": results, "saved": 0})
+
+
+@app.post("/api/agent/stats/watcher/save")
+def api_agent_watcher_save():
+    user_id, err = _require_agent_user()
+    if err:
+        return err
+    d = request.get_json(silent=True) or {}
+    entry_id = d.get("entry_id") or None
+    gtitle = (d.get("game_title") or "*").strip()[:150] or "*"
+    label = (d.get("stat_label") or "").strip()[:120]
+    stype = (d.get("source_type") or "").strip()
+    starget = (d.get("source_target") or "").strip()[:500]
+    ext = (d.get("extractor") or "").strip()[:255]
+    if not label or not starget or not ext or stype not in ("file_regex", "json_path", "ini_key", "registry", "http_json"):
+        return jsonify({"ok": False, "error": "Label, valid source_type, target, and extractor are required."}), 400
+    skey = label.lower().replace(" ", "_")[:100]
+    try:
+        with tx() as cur:
+            cur.execute(
+                """INSERT INTO STAT_WATCHER(user_id, entry_id, game_title, player_name, stat_key, stat_label,
+                       stat_unit, category, source_type, source_target, extractor)
+                   VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
+                (user_id, int(entry_id) if entry_id else None, gtitle,
+                 (d.get("player_name") or "").strip()[:100] or None, skey, label,
+                 (d.get("stat_unit") or "").strip()[:30] or None,
+                 (d.get("category") or "Custom").strip()[:40] or "Custom", stype, starget, ext),
+            )
+        return jsonify({"ok": True})
+    except DBError as e:
+        return jsonify({"ok": False, "error": str(e)}), 400
+
+
+@app.post("/api/agent/stats/watcher/<int:watcher_id>/delete")
+def api_agent_watcher_delete(watcher_id):
+    user_id, err = _require_agent_user()
+    if err:
+        return err
+    with tx() as cur:
+        cur.execute("DELETE FROM STAT_WATCHER WHERE watcher_id = %s AND user_id = %s", (watcher_id, user_id))
+    return jsonify({"ok": True})
+
+
+@app.post("/api/agent/friends/add")
+def api_agent_friends_add():
+    user_id, err = _require_agent_user()
+    if err:
+        return err
+    d = request.get_json(silent=True) or {}
+    target_uid = d.get("friend_user_id")
+    ident_query = (d.get("email_or_handle") or "").strip()
+    nickname = (d.get("nickname") or "").strip()[:80] or None
+    if not target_uid and ident_query:
+        row = q(
+            """SELECT DISTINCT u.user_id FROM USERS u
+               LEFT JOIN PLAYER_IDENTITY pid ON pid.user_id = u.user_id
+               WHERE LOWER(u.email) = LOWER(%s)
+                  OR LOWER(pid.player_name) = LOWER(%s)
+                  OR LOWER(u.first_name || ' ' || u.last_name) = LOWER(%s)
+               LIMIT 1""",
+            (ident_query, ident_query, ident_query),
+            one=True,
+        )
+        if row:
+            target_uid = row["user_id"]
+    if not target_uid:
+        return jsonify({"ok": False, "error": "No GameVault user matched that email, name, or handle."}), 404
+    if int(target_uid) == user_id:
+        return jsonify({"ok": False, "error": "You cannot add yourself as a friend."}), 400
+    try:
+        with tx() as cur:
+            cur.execute(
+                """INSERT INTO FRIENDSHIP(user_id, friend_user_id, status, nickname)
+                   VALUES (%s, %s, 'Accepted', %s)
+                   ON CONFLICT (user_id, friend_user_id)
+                   DO UPDATE SET status = 'Accepted',
+                                 nickname = COALESCE(EXCLUDED.nickname, FRIENDSHIP.nickname)""",
+                (user_id, int(target_uid), nickname),
+            )
+        return jsonify({"ok": True})
+    except DBError as e:
+        return jsonify({"ok": False, "error": str(e)}), 400
+
+
+@app.post("/api/agent/friends/remove/<int:friend_id>")
+def api_agent_friends_remove(friend_id):
+    user_id, err = _require_agent_user()
+    if err:
+        return err
+    with tx() as cur:
+        cur.execute("DELETE FROM FRIENDSHIP WHERE user_id = %s AND friend_user_id = %s", (user_id, friend_id))
+    return jsonify({"ok": True})
+
+
+@app.get("/api/agent/friends/<int:friend_id>")
+def api_agent_friend_detail(friend_id):
+    user_id, err = _require_agent_user()
+    if err:
+        return err
+    rel = q("SELECT 1 FROM FRIENDSHIP WHERE user_id = %s AND friend_user_id = %s", (user_id, friend_id), one=True)
+    if not rel:
+        return jsonify({"ok": False, "error": "Add this player as a friend first."}), 403
+    friend = q("SELECT user_id, first_name, last_name, email FROM USERS WHERE user_id = %s", (friend_id,), one=True)
+    if not friend:
+        return jsonify({"ok": False, "error": "Friend not found."}), 404
+    entries = q(
+        """SELECT g.title, e.storefront, e.status, p.name AS platform, pr.hours_played, pr.completion_pct
+           FROM USER_LIB_ENTRY e JOIN GAME g ON g.game_id = e.game_id
+                JOIN PLATFORM p ON p.platform_id = e.platform_id
+                JOIN LIB_ENTRY_PROGRESS pr ON pr.entry_id = e.entry_id
+           WHERE e.user_id = %s ORDER BY pr.hours_played DESC, g.title""",
+        (friend_id,),
+    )
+    rigs = q("SELECT rig_name, cpu_model, gpu_model, ram_gb FROM RIG_PROFILE WHERE user_id = %s ORDER BY rig_name", (friend_id,))
+    return jsonify({
+        "ok": True,
+        "friend": dict(friend),
+        "rigs": [dict(r) for r in rigs],
+        "library": [
+            {
+                "title": r["title"],
+                "storefront": r["storefront"],
+                "platform": r["platform"],
+                "status": r["status"],
+                "hours_played": float(r["hours_played"] or 0),
+                "completion_pct": float(r["completion_pct"] or 0),
+            }
+            for r in entries
+        ],
+    })
+
+
+@app.post("/api/agent/friends/peer/add")
+def api_agent_peer_add():
+    user_id, err = _require_agent_user()
+    if err:
+        return err
+    d = request.get_json(silent=True) or {}
+    entry_id = d.get("entry_id")
+    pname = (d.get("peer_name") or "").strip()[:100]
+    psrc = (d.get("peer_source") or "Manual").strip()[:60]
+    if not entry_id or not pname:
+        return jsonify({"ok": False, "error": "Game and teammate username are required."}), 400
+    owned = q("SELECT entry_id FROM USER_LIB_ENTRY WHERE entry_id = %s AND user_id = %s", (int(entry_id), user_id), one=True)
+    if not owned:
+        return jsonify({"ok": False, "error": "Library entry not found."}), 404
+    monitor_service.sync_session_peers(tx, int(entry_id), None, [{"peer_name": pname, "peer_source": psrc}])
+    return jsonify({"ok": True})
+
+
+@app.post("/api/agent/friends/peer/<int:peer_id>/delete")
+def api_agent_peer_delete(peer_id):
+    user_id, err = _require_agent_user()
+    if err:
+        return err
+    with tx() as cur:
+        cur.execute(
+            "DELETE FROM SESSION_PEER sp USING USER_LIB_ENTRY e WHERE sp.entry_id = e.entry_id AND sp.peer_id = %s AND e.user_id = %s",
+            (peer_id, user_id),
+        )
+    return jsonify({"ok": True})
+
+
+@app.post("/api/agent/account/profile")
+def api_agent_account_profile():
+    user_id, err = _require_agent_user()
+    if err:
+        return err
+    d = request.get_json(silent=True) or {}
+    first = (d.get("first_name") or "").strip()
+    last = (d.get("last_name") or "").strip()
+    email = (d.get("email") or "").strip()
+    if not first or not last or not email:
+        return jsonify({"ok": False, "error": "First name, last name, and email are required."}), 400
+    try:
+        ex("UPDATE USERS SET first_name = %s, last_name = %s, email = %s WHERE user_id = %s", (first, last, email, user_id))
+        return jsonify({"ok": True})
+    except psycopg.errors.UniqueViolation:
+        return jsonify({"ok": False, "error": "That email is already registered."}), 400
+    except DBError as e:
+        return jsonify({"ok": False, "error": str(e)}), 400
+
+
+@app.post("/api/agent/account/password")
+def api_agent_account_password():
+    user_id, err = _require_agent_user()
+    if err:
+        return err
+    d = request.get_json(silent=True) or {}
+    cur_pw = d.get("current_password") or ""
+    new_pw = d.get("new_password") or ""
+    row = q("SELECT password_hash FROM USERS WHERE user_id = %s", (user_id,), one=True)
+    if not row or not check_password_hash(row["password_hash"], cur_pw):
+        return jsonify({"ok": False, "error": "Current password is incorrect."}), 400
+    if len(new_pw) < 6:
+        return jsonify({"ok": False, "error": "New password must be at least 6 characters."}), 400
+    ex("UPDATE USERS SET password_hash = %s WHERE user_id = %s", (generate_password_hash(new_pw), user_id))
+    return jsonify({"ok": True})
+
+
+@app.post("/api/agent/account/rig/save")
+def api_agent_rig_save():
+    user_id, err = _require_agent_user()
+    if err:
+        return err
+    d = request.get_json(silent=True) or {}
+    rname = (d.get("rig_name") or "").strip()
+    cpu = (d.get("cpu_model") or "").strip()
+    gpu = (d.get("gpu_model") or "").strip()
+    ram = int(d.get("ram_gb") or 16)
+    res_list = [r for r in (d.get("resolutions") or []) if r in RESOLUTIONS]
+    if not rname or not cpu or not gpu:
+        return jsonify({"ok": False, "error": "Rig name, CPU, and GPU are required."}), 400
+    try:
+        with tx() as cur:
+            if d.get("rig_id"):
+                rig_id = int(d["rig_id"])
+                cur.execute(
+                    "UPDATE RIG_PROFILE SET rig_name = %s, cpu_model = %s, gpu_model = %s, ram_gb = %s WHERE rig_id = %s AND user_id = %s",
+                    (rname, cpu, gpu, ram, rig_id, user_id),
+                )
+                cur.execute("DELETE FROM RIG_SUPPORTED_RES WHERE rig_id = %s", (rig_id,))
+            else:
+                cur.execute(
+                    "INSERT INTO RIG_PROFILE(user_id, rig_name, cpu_model, gpu_model, ram_gb) VALUES (%s,%s,%s,%s,%s) RETURNING rig_id",
+                    (user_id, rname, cpu, gpu, ram),
+                )
+                rig_id = cur.fetchone()["rig_id"]
+            for r in res_list:
+                cur.execute("INSERT INTO RIG_SUPPORTED_RES(rig_id, resolution) VALUES (%s, %s)", (rig_id, r))
+        return jsonify({"ok": True, "rig_id": rig_id})
+    except DBError as e:
+        return jsonify({"ok": False, "error": str(e)}), 400
+
+
+@app.post("/api/agent/account/rig/<int:rig_id>/delete")
+def api_agent_rig_delete(rig_id):
+    user_id, err = _require_agent_user()
+    if err:
+        return err
+    if q("SELECT 1 FROM PLAY_SESSION WHERE rig_id = %s LIMIT 1", (rig_id,), one=True):
+        return jsonify({"ok": False, "error": "This rig has logged sessions, so it cannot be deleted."}), 400
+    ex("DELETE FROM RIG_PROFILE WHERE rig_id = %s AND user_id = %s", (rig_id, user_id))
+    return jsonify({"ok": True})
+
+
+@app.post("/api/agent/account/identity/save")
+def api_agent_identity_save():
+    user_id, err = _require_agent_user()
+    if err:
+        return err
+    d = request.get_json(silent=True) or {}
+    plat = (d.get("platform_name") or "").strip()[:50]
+    pname = (d.get("player_name") or "").strip()[:100]
+    ext_id = (d.get("external_id") or "").strip()[:100] or None
+    if not plat or not pname:
+        return jsonify({"ok": False, "error": "Platform and player name are required."}), 400
+    try:
+        monitor_service.sync_player_identities(tx, user_id, [{
+            "platform_name": plat, "player_name": pname, "external_id": ext_id, "source": "manual"
+        }])
+        return jsonify({"ok": True})
+    except DBError as e:
+        return jsonify({"ok": False, "error": str(e)}), 400
+
+
+@app.post("/api/agent/account/identity/<int:identity_id>/delete")
+def api_agent_identity_delete(identity_id):
+    user_id, err = _require_agent_user()
+    if err:
+        return err
+    with tx() as cur:
+        cur.execute("DELETE FROM PLAYER_IDENTITY WHERE identity_id = %s AND user_id = %s", (identity_id, user_id))
+    return jsonify({"ok": True})
+
+
+@app.post("/api/agent/rules/save")
+def api_agent_rules_save():
+    user_id, err = _require_agent_user()
+    if err:
+        return err
+    d = request.get_json(silent=True) or {}
+    exe = (d.get("exe") or "").strip()
+    title = (d.get("title") or "").strip()
+    if not exe or not title:
+        return jsonify({"ok": False, "error": "Executable and game title are required."}), 400
+    rule = {
+        "id": d.get("id") or f"r_{int(datetime.now().timestamp() * 1000)}",
+        "exe": exe,
+        "window_match": (d.get("window_match") or "").strip(),
+        "title": title,
+        "developer": (d.get("developer") or "").strip(),
+        "genre": (d.get("genre") or "Action").strip(),
+        "storefront": (d.get("storefront") or "Direct").strip(),
+        "graphics_preset": d.get("graphics_preset") if d.get("graphics_preset") in PRESETS else "Custom",
+    }
+    def _save(s):
+        rules = [r for r in (s.get("custom_rules") or []) if r.get("id") != rule["id"]]
+        rules.append(rule)
+        s["custom_rules"] = rules
+    monitor_service.update_state(_save, user_id=user_id)
+    return jsonify({"ok": True, "rule": rule})
+
+
+@app.post("/api/agent/rules/<rule_id>/delete")
+def api_agent_rules_delete(rule_id):
+    user_id, err = _require_agent_user()
+    if err:
+        return err
+    monitor_service.update_state(
+        lambda s: s.__setitem__(
+            "custom_rules", [r for r in (s.get("custom_rules") or []) if r.get("id") != rule_id]
+        ),
+        user_id=user_id,
+    )
+    return jsonify({"ok": True})
 
 
 if __name__ == "__main__":
