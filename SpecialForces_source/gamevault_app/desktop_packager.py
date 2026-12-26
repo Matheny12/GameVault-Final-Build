@@ -84,7 +84,7 @@ function run(argv) {
 
 
 def build_macos_app_zip(server_url: str, agent_key: str = "", user_name: str = "Player") -> bytes:
-    """Build a double-clickable native GameVault Companion.app zipped bundle for macOS (Apple Silicon & Intel)."""
+    """Build a double-clickable native GameVault Companion.app zipped bundle for macOS (Mach-O executable)."""
     safe_url = (server_url or "https://gamevault-tyler.vercel.app").strip().rstrip("/")
 
     info_plist = """<?xml version="1.0" encoding="UTF-8"?>
@@ -105,34 +105,10 @@ def build_macos_app_zip(server_url: str, agent_key: str = "", user_name: str = "
 </dict></plist>
 """.encode("utf-8")
 
-    launcher_sh = """#!/bin/bash
-HERE="$(cd "$(dirname "$0")" && pwd)"
-RES="$(cd "$HERE/../Resources" && pwd)"
-APP_SUP="$HOME/Library/Application Support/GameVault"
-mkdir -p "$APP_SUP"
-if [ -f "$RES/preconfig.json" ] && [ ! -f "$APP_SUP/config.json" ]; then
-  cp "$RES/preconfig.json" "$APP_SUP/config.json"
-fi
-ARCH="$(uname -m)"
-SRC="$HERE/GameVaultCompanion-x64"
-if [ "$ARCH" = "arm64" ] && [ -f "$HERE/GameVaultCompanion-arm64" ]; then
-  SRC="$HERE/GameVaultCompanion-arm64"
-fi
-DST="$APP_SUP/GameVaultCompanion"
-if [ ! -f "$DST" ] || ! cmp -s "$SRC" "$DST"; then
-if [ ! -f "$DST" ] || ! cmp -s "$SRC" "$APP_SUP/.src_bin"; then
-  cp "$SRC" "$APP_SUP/.src_bin"
-  cp "$SRC" "$DST"
-  chmod +x "$DST"
-  /usr/bin/shasum -a 256 "$SRC" 2>/dev/null | awk '{print $1}' > "$APP_SUP/.update_sha256" || true
-  /usr/bin/xattr -dr com.apple.quarantine "$DST" >/dev/null 2>&1 || true
-  /usr/bin/codesign --force --sign - "$DST" >/dev/null 2>&1 || true
-fi
-exec "$DST" "$@" 2>>"$APP_SUP/companion.log"
-""".encode("utf-8")
-
-    arm_bytes = open(OSX_ARM64_BIN, "rb").read() if os.path.isfile(OSX_ARM64_BIN) else b""
-    x64_bytes = open(OSX_X64_BIN, "rb").read() if os.path.isfile(OSX_X64_BIN) else b""
+    # Use compiled Mach-O x64 executable directly as CFBundleExecutable so macOS Finder
+    # never marks a shell script with the prohibited (circle-slash) badge and runs on both
+    # Intel Macs natively and Apple Silicon Macs via Rosetta 2 without arm64 signature rejection.
+    macho_bytes = open(OSX_X64_BIN, "rb").read() if os.path.isfile(OSX_X64_BIN) else b""
     icns_bytes = open(ICNS_PATH, "rb").read() if os.path.isfile(ICNS_PATH) else b""
 
     buf = io.BytesIO()
@@ -140,11 +116,8 @@ exec "$DST" "$@" 2>>"$APP_SUP/companion.log"
     with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
         _zip_add_bytes(zf, f"{base}/Info.plist", info_plist, 0o644)
         _zip_add_bytes(zf, f"{base}/PkgInfo", b"APPL????", 0o644)
-        _zip_add_bytes(zf, f"{base}/MacOS/GameVaultCompanion", launcher_sh, 0o755)
-        if arm_bytes:
-            _zip_add_bytes(zf, f"{base}/MacOS/GameVaultCompanion-arm64", arm_bytes, 0o755)
-        if x64_bytes:
-            _zip_add_bytes(zf, f"{base}/MacOS/GameVaultCompanion-x64", x64_bytes, 0o755)
+        if macho_bytes:
+            _zip_add_bytes(zf, f"{base}/MacOS/GameVaultCompanion", macho_bytes, 0o755)
         _zip_add_bytes(zf, f"{base}/Resources/preconfig.json", _preconfig_bytes(safe_url, agent_key, user_name, override=bool(agent_key)), 0o644)
         if icns_bytes:
             _zip_add_bytes(zf, f"{base}/Resources/AppIcon.icns", icns_bytes, 0o644)
