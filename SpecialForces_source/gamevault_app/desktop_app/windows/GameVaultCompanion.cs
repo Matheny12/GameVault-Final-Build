@@ -2529,19 +2529,68 @@ namespace GameVaultCompanion
         public static readonly Color Green = Color.FromArgb(52, 211, 153);
         public static readonly Color Red = Color.FromArgb(248, 113, 113);
 
+        public static GraphicsPath RoundedRect(Rectangle bounds, int radius)
+        {
+            int d = radius * 2;
+            var path = new GraphicsPath();
+            if (bounds.Width <= d || bounds.Height <= d || radius <= 0)
+            {
+                path.AddRectangle(bounds);
+                return path;
+            }
+            path.AddArc(bounds.X, bounds.Y, d, d, 180, 90);
+            path.AddArc(bounds.Right - d, bounds.Y, d, d, 270, 90);
+            path.AddArc(bounds.Right - d, bounds.Bottom - d, d, d, 0, 90);
+            path.AddArc(bounds.X, bounds.Bottom - d, d, d, 90, 90);
+            path.CloseFigure();
+            return path;
+        }
+
+        public static Label MakeBadge(string text, Color back, Color fore)
+        {
+            var l = new Label();
+            l.Text = text;
+            l.AutoSize = true;
+            l.BackColor = back;
+            l.ForeColor = fore;
+            l.Font = new Font("Segoe UI", 7.5f, FontStyle.Bold);
+            l.Padding = new Padding(6, 2, 6, 2);
+            l.Margin = new Padding(0, 4, 6, 0);
+            l.Visible = false;
+            return l;
+        }
+
         public static Button MakeBtn(string text, bool primary)
         {
             var b = new Button();
             b.Text = text;
             b.AutoSize = true;
             b.MinimumSize = new Size(0, 30);
-            b.Padding = new Padding(10, 4, 10, 4);
+            b.Padding = new Padding(12, 4, 12, 4);
             b.FlatStyle = FlatStyle.Flat;
+            b.FlatAppearance.BorderSize = 1;
             b.FlatAppearance.BorderColor = primary ? Accent : Line;
             b.BackColor = primary ? Accent : Card2;
             b.ForeColor = Color.White;
             b.Font = new Font("Segoe UI", 9f, FontStyle.Bold);
             b.Cursor = Cursors.Hand;
+            b.Tag = primary;
+            b.Resize += delegate
+            {
+                if (b.Width > 12 && b.Height > 12)
+                {
+                    using (var gp = RoundedRect(new Rectangle(0, 0, b.Width, b.Height), 6))
+                        b.Region = new Region(gp);
+                }
+            };
+            b.Paint += delegate(object s, PaintEventArgs e)
+            {
+                e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+                var col = (b.Tag is bool && (bool)b.Tag) ? Accent : Line;
+                using (var gp = RoundedRect(new Rectangle(0, 0, b.Width - 1, b.Height - 1), 6))
+                using (var pen = new Pen(col, 1f))
+                    e.Graphics.DrawPath(pen, gp);
+            };
             return b;
         }
 
@@ -2557,6 +2606,7 @@ namespace GameVaultCompanion
             g.SelectionMode = DataGridViewSelectionMode.FullRowSelect;
             g.RowHeadersVisible = false;
             g.BorderStyle = BorderStyle.None;
+            g.CellBorderStyle = DataGridViewCellBorderStyle.SingleHorizontal;
             g.BackgroundColor = Card;
             g.GridColor = Line;
             g.EnableHeadersVisualStyles = false;
@@ -2564,13 +2614,14 @@ namespace GameVaultCompanion
             g.ColumnHeadersDefaultCellStyle.BackColor = Card2;
             g.ColumnHeadersDefaultCellStyle.ForeColor = Muted;
             g.ColumnHeadersDefaultCellStyle.Font = new Font("Segoe UI", 8.5f, FontStyle.Bold);
-            g.ColumnHeadersHeight = 32;
+            g.ColumnHeadersHeight = 34;
             g.DefaultCellStyle.BackColor = Card;
             g.DefaultCellStyle.ForeColor = Text;
             g.DefaultCellStyle.SelectionBackColor = Color.FromArgb(46, 62, 114);
             g.DefaultCellStyle.SelectionForeColor = Color.White;
             g.DefaultCellStyle.Font = new Font("Segoe UI", 9f);
-            g.RowTemplate.Height = 27;
+            g.DefaultCellStyle.Padding = new Padding(4, 2, 4, 2);
+            g.RowTemplate.Height = 32;
             g.AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill;
             for (int i = 0; i < cols.Length; i++)
             {
@@ -2578,6 +2629,8 @@ namespace GameVaultCompanion
                 c.HeaderText = cols[i];
                 c.SortMode = DataGridViewColumnSortMode.NotSortable;
                 if (widths != null && i < widths.Length && widths[i] > 0) c.FillWeight = widths[i];
+                if (i == 0)
+                    c.DefaultCellStyle.Font = new Font("Segoe UI", 9f, FontStyle.Bold);
                 g.Columns.Add(c);
             }
             return g;
@@ -3037,6 +3090,9 @@ namespace GameVaultCompanion
         // Admin controls
         private TabControl _tabs;
         private TabPage _tAdmin;
+        private FlowLayoutPanel _tabStrip;
+        private readonly Dictionary<TabPage, Button> _tabButtons = new Dictionary<TabPage, Button>();
+        private Label _badgeAdmin, _badgeFounder;
         private TextBox _txtAdminSearch;
         private Label _lblAdminBilling;
         private DataGridView _dgAdminUsers;
@@ -3067,20 +3123,58 @@ namespace GameVaultCompanion
         {
             var p = new Panel();
             p.BackColor = GvDarkTheme.Card;
-            p.Padding = new Padding(pad);
+            p.Padding = new Padding(pad < 10 ? 10 : pad);
+            p.Resize += delegate
+            {
+                if (p.Width > 16 && p.Height > 16)
+                {
+                    using (var gp = GvDarkTheme.RoundedRect(new Rectangle(0, 0, p.Width, p.Height), 8))
+                        p.Region = new Region(gp);
+                }
+            };
             p.Paint += delegate(object s, PaintEventArgs e)
             {
-                using (var pen = new Pen(GvDarkTheme.Line)) e.Graphics.DrawRectangle(pen, 0, 0, p.Width - 1, p.Height - 1);
+                e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+                using (var gp = GvDarkTheme.RoundedRect(new Rectangle(0, 0, p.Width - 1, p.Height - 1), 8))
+                using (var pen = new Pen(GvDarkTheme.Line, 1f))
+                    e.Graphics.DrawPath(pen, gp);
             };
             return p;
         }
 
+        private void AddTabPill(TabPage page)
+        {
+            if (_tabStrip == null || _tabButtons.ContainsKey(page)) return;
+            var btn = GvDarkTheme.MakeBtn(page.Text, _tabs.SelectedTab == page);
+            btn.Margin = new Padding(0, 0, 6, 0);
+            btn.Click += delegate
+            {
+                _tabs.SelectedTab = page;
+                RefreshTabPills();
+            };
+            _tabButtons[page] = btn;
+            _tabStrip.Controls.Add(btn);
+        }
+
+        private void RefreshTabPills()
+        {
+            foreach (var kv in _tabButtons)
+            {
+                bool on = (_tabs.SelectedTab == kv.Key);
+                kv.Value.Visible = _tabs.TabPages.Contains(kv.Key);
+                kv.Value.Tag = on;
+                kv.Value.BackColor = on ? GvDarkTheme.Accent : GvDarkTheme.Card2;
+                kv.Value.FlatAppearance.BorderColor = on ? GvDarkTheme.Accent : GvDarkTheme.Line;
+                kv.Value.Invalidate();
+            }
+        }
+
         private void MakeKpi(TableLayoutPanel host, int col, string caption, out Label valLbl, int totalCols = 5)
         {
-            var p = MakeCardPanel(10);
+            var p = MakeCardPanel(14);
             p.Dock = DockStyle.Fill;
-            p.Margin = new Padding(0, 0, col < (totalCols - 1) ? 8 : 0, 0);
-            valLbl = new Label { Dock = DockStyle.Top, Height = 32, Font = new Font("Segoe UI", 14f, FontStyle.Bold), ForeColor = col == 0 ? GvDarkTheme.Accent : Color.White, Text = "-" };
+            p.Margin = new Padding(0, 0, col < (totalCols - 1) ? 10 : 0, 0);
+            valLbl = new Label { Dock = DockStyle.Top, Height = 34, Font = new Font("Segoe UI", 16f, FontStyle.Bold), ForeColor = col == 0 ? GvDarkTheme.Accent : Color.White, Text = "-" };
             var lbl = new Label { Dock = DockStyle.Fill, Font = new Font("Segoe UI", 8.5f), ForeColor = GvDarkTheme.Muted, Text = caption, TextAlign = ContentAlignment.BottomLeft };
             p.Controls.Add(lbl);
             p.Controls.Add(valLbl);
@@ -3128,9 +3222,11 @@ namespace GameVaultCompanion
 
             var row1 = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 32, WrapContents = false };
             var titleLbl = new Label { Text = "GameVault Desktop Companion", AutoSize = true, Font = new Font("Segoe UI", 12.5f, FontStyle.Bold), ForeColor = Color.White, Margin = new Padding(0, 2, 12, 0) };
-            _lblCloudBadge = new Label { Text = "[SYNC] Cloud Syncing", AutoSize = true, Font = new Font("Segoe UI", 9f, FontStyle.Bold), ForeColor = GvDarkTheme.Green, Margin = new Padding(0, 5, 16, 0) };
+            _lblCloudBadge = new Label { Text = "[SYNC] Cloud Syncing", AutoSize = true, Font = new Font("Segoe UI", 9f, FontStyle.Bold), ForeColor = GvDarkTheme.Green, Margin = new Padding(0, 5, 14, 0) };
+            _badgeAdmin = GvDarkTheme.MakeBadge("ADMIN", Color.Orange, Color.Black);
+            _badgeFounder = GvDarkTheme.MakeBadge("FOUNDER", GvDarkTheme.Accent, Color.White);
             _lblHeaderMeta = new Label { AutoSize = true, Font = new Font("Segoe UI", 8.5f), ForeColor = GvDarkTheme.Muted, Margin = new Padding(0, 6, 0, 0) };
-            row1.Controls.AddRange(new Control[] { titleLbl, _lblCloudBadge, _lblHeaderMeta });
+            row1.Controls.AddRange(new Control[] { titleLbl, _lblCloudBadge, _badgeAdmin, _badgeFounder, _lblHeaderMeta });
 
             var row2 = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 34, WrapContents = false };
             var swLbl = new Label { Text = "Tracked PC:", AutoSize = true, ForeColor = GvDarkTheme.Muted, Font = new Font("Segoe UI", 9f, FontStyle.Bold), Margin = new Padding(0, 6, 6, 0) };
@@ -3167,7 +3263,28 @@ namespace GameVaultCompanion
             topBar.Controls.Add(row1);
             topBar.Controls.Add(row2);
 
-            _tabs = new TabControl { Dock = DockStyle.Fill, Font = new Font("Segoe UI", 9f, FontStyle.Bold), Padding = new Point(10, 6) };
+            _tabs = new TabControl
+            {
+                Dock = DockStyle.Fill,
+                Appearance = TabAppearance.FlatButtons,
+                ItemSize = new Size(0, 1),
+                SizeMode = TabSizeMode.Fixed,
+                BackColor = GvDarkTheme.Bg
+            };
+            _tabStrip = new FlowLayoutPanel
+            {
+                Dock = DockStyle.Top,
+                Height = 46,
+                BackColor = GvDarkTheme.Card2,
+                Padding = new Padding(12, 8, 12, 6),
+                WrapContents = false,
+                AutoScroll = true
+            };
+            _tabStrip.Paint += delegate(object s, PaintEventArgs e)
+            {
+                using (var pen = new Pen(GvDarkTheme.Line))
+                    e.Graphics.DrawLine(pen, 0, _tabStrip.Height - 1, _tabStrip.Width, _tabStrip.Height - 1);
+            };
 
             // 1. Dashboard Tab
             var tDash = new TabPage("Dashboard") { BackColor = GvDarkTheme.Bg, Padding = new Padding(12) };
@@ -3484,7 +3601,10 @@ namespace GameVaultCompanion
 
             _tabs.TabPages.AddRange(new TabPage[] { tDash, tLive, tLib, tSess, tStats, tCat, tFriends, tRigs });
             _tabs.SelectedTab = tLive;
-            Controls.AddRange(new Control[] { _tabs, topBar });
+            foreach (TabPage tp in _tabs.TabPages) AddTabPill(tp);
+            AddTabPill(_tAdmin);
+            RefreshTabPills();
+            Controls.AddRange(new Control[] { _tabs, _tabStrip, topBar });
         }
 
         public void ApplyLive(
@@ -3674,8 +3794,11 @@ namespace GameVaultCompanion
                 _lblProfileSummary.Text = string.Format("Signed in as: {0} {1}{2}\nEmail: {3}",
                     GvJson.Str(usr, "first_name"), GvJson.Str(usr, "last_name"), badges, GvJson.Str(usr, "email"));
                 if (_btnBuyFounder != null) _btnBuyFounder.Visible = !_hasFounderPass;
+                if (_badgeAdmin != null) _badgeAdmin.Visible = _isAdmin;
+                if (_badgeFounder != null) _badgeFounder.Visible = _hasFounderPass;
                 if (_isAdmin && !_tabs.TabPages.Contains(_tAdmin)) _tabs.TabPages.Add(_tAdmin);
                 else if (!_isAdmin && _tabs.TabPages.Contains(_tAdmin)) _tabs.TabPages.Remove(_tAdmin);
+                RefreshTabPills();
             }
 
             if (_isAdmin)

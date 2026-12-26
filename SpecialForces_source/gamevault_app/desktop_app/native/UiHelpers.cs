@@ -146,15 +146,22 @@ public sealed class DarkTable
                 var tb = new TextBlock
                 {
                     Text = c < row.Length ? (row[c] ?? "") : "",
-                    Foreground = GvTheme.Text,
+                    Foreground = c == 0 ? GvTheme.White : GvTheme.Text,
+                    FontWeight = c == 0 ? FontWeight.SemiBold : FontWeight.Normal,
                     FontSize = 12,
-                    Padding = new Thickness(6, 3),
+                    Padding = new Thickness(8, 6),
                     TextTrimming = TextTrimming.CharacterEllipsis
                 };
                 Grid.SetColumn(tb, c);
                 g.Children.Add(tb);
             }
-            items.Add(g);
+            var rowWrap = new Border
+            {
+                BorderBrush = GvTheme.Border,
+                BorderThickness = new Thickness(0, 0, 0, 1),
+                Child = g
+            };
+            items.Add(rowWrap);
         }
         List.ItemsSource = items;
         if (restoreIdx >= 0) List.SelectedIndex = restoreIdx;
@@ -212,6 +219,24 @@ public sealed class MiniOverlayWindow : Window
 
 public static class Ui
 {
+    public static Border Badge(string text, IBrush bg, IBrush fg = null)
+    {
+        return new Border
+        {
+            Background = bg,
+            CornerRadius = new CornerRadius(4),
+            Padding = new Thickness(6, 2),
+            VerticalAlignment = VerticalAlignment.Center,
+            Child = new TextBlock
+            {
+                Text = text,
+                Foreground = fg ?? GvTheme.White,
+                FontSize = 10,
+                FontWeight = FontWeight.Bold
+            }
+        };
+    }
+
     public static Button Btn(string text, Action onClick, bool primary = false)
     {
         var b = new Button
@@ -222,9 +247,9 @@ public static class Ui
             BorderBrush = primary ? GvTheme.Accent : GvTheme.Border,
             BorderThickness = new Thickness(1),
             Padding = new Thickness(12, 6),
-            CornerRadius = new CornerRadius(5),
+            CornerRadius = new CornerRadius(6),
             FontSize = 12,
-            FontWeight = FontWeight.SemiBold,
+            FontWeight = FontWeight.Bold,
             Cursor = new Cursor(StandardCursorType.Hand)
         };
         b.Click += (_, _) => onClick?.Invoke();
@@ -238,8 +263,8 @@ public static class Ui
             Background = GvTheme.Card,
             BorderBrush = GvTheme.Border,
             BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(6),
-            Padding = padding ?? new Thickness(10),
+            CornerRadius = new CornerRadius(8),
+            Padding = padding ?? new Thickness(14),
             Child = child
         };
     }
@@ -250,7 +275,7 @@ public static class Ui
         {
             Text = "-",
             Foreground = accent ? GvTheme.Accent : GvTheme.White,
-            FontSize = 17,
+            FontSize = 20,
             FontWeight = FontWeight.Bold,
             TextTrimming = TextTrimming.CharacterEllipsis
         };
@@ -259,17 +284,16 @@ public static class Ui
             Text = caption,
             Foreground = GvTheme.Muted,
             FontSize = 11,
-            TextTrimming = TextTrimming.CharacterEllipsis,
-            Margin = new Thickness(0, 3, 0, 0)
+            TextTrimming = TextTrimming.CharacterEllipsis
         };
         var card = new Border
         {
             Background = GvTheme.Card,
             BorderBrush = GvTheme.Border,
             BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(6),
-            Padding = new Thickness(12, 10),
-            Child = new StackPanel { Children = { v, c } }
+            CornerRadius = new CornerRadius(8),
+            Padding = new Thickness(14),
+            Child = new StackPanel { Spacing = 6, Children = { v, c } }
         };
         return (card, v);
     }

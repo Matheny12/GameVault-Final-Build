@@ -16,6 +16,7 @@ public sealed class MainWindow : Window
     private readonly CompanionAgent _agent;
     private readonly MiniOverlayWindow _overlay = new();
     private readonly TextBlock _lblCloud, _lblMeta;
+    private readonly Border _badgeAdmin, _badgeFounder;
     private readonly ComboBox _cboRig;
     private bool _suppressRigEvt;
     private DateTime _pendingRigUntil = DateTime.MinValue;
@@ -121,9 +122,16 @@ public sealed class MainWindow : Window
             FontSize = 11,
             VerticalAlignment = VerticalAlignment.Center
         };
+        _badgeAdmin = Ui.Badge("ADMIN", Brushes.Orange, Brushes.Black);
+        _badgeAdmin.Margin = new Thickness(0, 0, 6, 0);
+        _badgeAdmin.IsVisible = false;
+        _badgeFounder = Ui.Badge("FOUNDER", GvTheme.Accent, Brushes.White);
+        _badgeFounder.Margin = new Thickness(0, 0, 8, 0);
+        _badgeFounder.IsVisible = false;
+        var rightMeta = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Children = { _badgeAdmin, _badgeFounder, _lblMeta } };
         r1.Children.Add(titleBlock.WithDock(Dock.Left));
         r1.Children.Add(_lblCloud.WithDock(Dock.Left));
-        r1.Children.Add(_lblMeta.WithDock(Dock.Right));
+        r1.Children.Add(rightMeta.WithDock(Dock.Right));
         topStack.Children.Add(r1);
 
         var r2 = new WrapPanel { Orientation = Orientation.Horizontal };
@@ -629,8 +637,8 @@ public sealed class MainWindow : Window
             Foreground = GvTheme.Muted,
             BorderThickness = new Thickness(1),
             BorderBrush = GvTheme.Border,
-            Padding = new Thickness(12, 7),
-            CornerRadius = new CornerRadius(5),
+            Padding = new Thickness(12, 6),
+            CornerRadius = new CornerRadius(6),
             FontSize = 12,
             FontWeight = FontWeight.Bold
         };
@@ -910,6 +918,8 @@ public sealed class MainWindow : Window
         var u = _ov["user"] as JsonObject ?? new JsonObject();
         bool hasFp = u["has_founder_pass"]?.GetValue<bool>() == true;
         bool isAdm = u["is_admin"]?.GetValue<bool>() == true;
+        _badgeAdmin.IsVisible = isAdm;
+        _badgeFounder.IsVisible = hasFp;
         var fullName = $"{u["first_name"]} {u["last_name"]}".Trim();
         _lblProf.Text = $"{fullName} (#{u["user_id"]})  •  {u["email"]}\nPlan: {(hasFp ? "Founder's Pass (Unlocked)" : "Free Tier")}{(isAdm ? "  •  ADMIN" : "")}";
         _btnBuyFounder.IsVisible = !hasFp;
