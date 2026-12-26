@@ -1807,13 +1807,49 @@ def run_tk_companion(agent):
         api_action("POST", f"/api/agent/admin/user/{u['user_id']}/entitlement", {"field": field})
 
     def on_adm_bank():
-        open_form_dialog("Connect Bank Account or Debit Card", [
-            {"key": "method_type", "label": "Method", "choices": ["bank_account", "debit_card"], "value": "bank_account"},
-            {"key": "account_holder", "label": "Holder Name", "value": "Tyler Matheny"},
-            {"key": "institution_name", "label": "Bank / Card Name (e.g. Chase, Visa Debit)"},
-            {"key": "account_or_card_number", "label": "Account or Card Number", "password": True},
-            {"key": "detail_hint", "label": "Routing # or Exp (MM/YY)"},
-        ], lambda v, d: api_action("POST", "/api/agent/admin/bank/connect", v, "Payout method connected!"))
+        dlg = tk.Toplevel(root)
+        dlg.title("Connect Bank Account or Debit Card")
+        dlg.configure(bg=BG)
+        dlg.resizable(False, False)
+        dlg.transient(root)
+        dlg.grab_set()
+        dnb = ttk.Notebook(dlg)
+        dnb.pack(fill="both", expand=True, padx=12, pady=12)
+
+        def build_screen(tab, fields, method_type):
+            vars_map = {}
+            for key, lbl, default, is_pw in fields:
+                tk.Label(tab, text=lbl, bg=BG, fg=MUTED, font=("Segoe UI", 8, "bold"), anchor="w").pack(fill="x", padx=12, pady=(8, 2))
+                v = tk.StringVar(value=default)
+                tk.Entry(tab, textvariable=v, bg=CARD2, fg="#ffffff", insertbackground="#ffffff", relief="flat", show="*" if is_pw else "", width=38).pack(fill="x", padx=12, ipady=4)
+                vars_map[key] = v
+
+            def submit():
+                payload = {k: v.get().strip() for k, v in vars_map.items()}
+                payload["method_type"] = method_type
+                if api_action("POST", "/api/agent/admin/bank/connect", payload, "Payout method connected!"):
+                    dlg.destroy()
+
+            tk.Button(tab, text=f"Connect {'Bank Account' if method_type == 'bank_account' else 'Debit Card'}", command=submit, bg=ACCENT, fg="#ffffff", relief="flat", padx=12, pady=5, font=("Segoe UI", 9, "bold")).pack(pady=12)
+
+        tb_bank = tk.Frame(dnb, bg=BG)
+        dnb.add(tb_bank, text="Bank Account")
+        build_screen(tb_bank, [
+            ("account_holder", "Account Holder Name", "Tyler Matheny", False),
+            ("institution_name", "Bank Name", "", False),
+            ("detail_hint", "9-Digit Routing Number", "", False),
+            ("account_or_card_number", "Checking Account Number", "", True),
+        ], "bank_account")
+
+        tb_debit = tk.Frame(dnb, bg=BG)
+        dnb.add(tb_debit, text="Debit Card")
+        build_screen(tb_debit, [
+            ("account_holder", "Card Holder Name", "Tyler Matheny", False),
+            ("institution_name", "Card / Bank Name", "", False),
+            ("account_or_card_number", "Debit Card Number", "", True),
+            ("detail_hint", "Expiration (MM/YY)", "", False),
+            ("security_code", "Security Code (CVV)", "", True),
+        ], "debit_card")
 
     def on_adm_payout():
         if messagebox.askyesno("Confirm Payout", "Pull your available 50% share to your connected Bank Account or Debit Card?", parent=root):

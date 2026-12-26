@@ -4458,32 +4458,60 @@ namespace GameVaultCompanion
 
         private void ShowConnectBankDialog()
         {
-            using (var dlg = GvModal.CreateDialog("Connect Bank Account or Debit Card", 430, 360))
+            using (var dlg = GvModal.CreateDialog("Connect Bank Account or Debit Card", 450, 390))
             {
-                int y = 14;
-                var cbType = GvModal.AddComboRow(dlg, ref y, "Payout Method Type", new string[] { "bank_account", "debit_card" }, "bank_account");
-                var tbHolder = GvModal.AddTextRow(dlg, ref y, "Holder Name", _bridge.UserName);
-                var tbInst = GvModal.AddTextRow(dlg, ref y, "Bank / Card Name (e.g. Chase, Visa Debit)", "");
-                var tbAcct = GvModal.AddTextRow(dlg, ref y, "Account or Debit Card Number", "", true);
-                var tbHint = GvModal.AddTextRow(dlg, ref y, "Routing # or Exp (MM/YY)", "");
-                var okBtn = GvDarkTheme.MakeBtn("Connect Method", true); okBtn.Left = 260; okBtn.Top = y + 6;
-                okBtn.Click += delegate
+                var tabs = new TabControl { Dock = DockStyle.Fill, Font = new Font("Segoe UI", 9f, FontStyle.Bold) };
+
+                var tBank = new TabPage("Bank Account") { BackColor = GvDarkTheme.Bg };
+                int yb = 14;
+                var tbBHolder = GvModal.AddTextRow(tBank, ref yb, "Account Holder Name", _bridge.UserName);
+                var tbBName = GvModal.AddTextRow(tBank, ref yb, "Bank Name (e.g. Chase, Bank of America)", "");
+                var tbBRouting = GvModal.AddTextRow(tBank, ref yb, "9-Digit Routing Number", "");
+                var tbBAcct = GvModal.AddTextRow(tBank, ref yb, "Checking Account Number", "", true);
+                var okBank = GvDarkTheme.MakeBtn("Connect Bank Account", true); okBank.Left = 240; okBank.Top = yb + 6;
+                okBank.Click += delegate
                 {
                     if (ApiAction("POST", "/api/agent/admin/bank/connect", new Dictionary<string, object> {
-                        { "method_type", cbType.SelectedItem.ToString() },
-                        { "account_holder", tbHolder.Text.Trim() },
-                        { "institution_name", tbInst.Text.Trim() },
-                        { "account_or_card_number", tbAcct.Text.Trim() },
-                        { "detail_hint", tbHint.Text.Trim() }
-                    }, "Payout method connected!")) dlg.Close();
+                        { "method_type", "bank_account" },
+                        { "account_holder", tbBHolder.Text.Trim() },
+                        { "institution_name", tbBName.Text.Trim() },
+                        { "account_or_card_number", tbBAcct.Text.Trim() },
+                        { "detail_hint", tbBRouting.Text.Trim() }
+                    }, "Bank account connected!")) dlg.Close();
                 };
-                dlg.Controls.Add(okBtn);
+                tBank.Controls.Add(okBank);
+
+                var tDebit = new TabPage("Debit Card") { BackColor = GvDarkTheme.Bg };
+                int yd = 14;
+                var tbDHolder = GvModal.AddTextRow(tDebit, ref yd, "Card Holder Name", _bridge.UserName);
+                var tbDName = GvModal.AddTextRow(tDebit, ref yd, "Card / Bank Name (e.g. Visa Debit)", "");
+                var tbDNum = GvModal.AddTextRow(tDebit, ref yd, "Debit Card Number", "", true);
+                var tbDExp = GvModal.AddTextRow(tDebit, ref yd, "Expiration (MM/YY)", "");
+                var tbDCvv = GvModal.AddTextRow(tDebit, ref yd, "Security Code (CVV)", "", true);
+                var okDebit = GvDarkTheme.MakeBtn("Connect Debit Card", true); okDebit.Left = 250; okDebit.Top = yd + 6;
+                okDebit.Click += delegate
+                {
+                    if (ApiAction("POST", "/api/agent/admin/bank/connect", new Dictionary<string, object> {
+                        { "method_type", "debit_card" },
+                        { "account_holder", tbDHolder.Text.Trim() },
+                        { "institution_name", tbDName.Text.Trim() },
+                        { "account_or_card_number", tbDNum.Text.Trim() },
+                        { "detail_hint", tbDExp.Text.Trim() },
+                        { "security_code", tbDCvv.Text.Trim() }
+                    }, "Debit card connected!")) dlg.Close();
+                };
+                tDebit.Controls.Add(okDebit);
+
+                tabs.TabPages.AddRange(new TabPage[] { tBank, tDebit });
+                dlg.Controls.Add(tabs);
                 dlg.ShowDialog(this);
             }
         }
 
         private void PullAdminPayout()
         {
+            if (MessageBox.Show(this, "Pull your available Stripe USD balance to your connected bank account?", "Confirm Payout", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
+            ApiAction("POST", "/api/agent/admin/payout", new Dictionary<string, object>(), "Payout submitted to your bank account!");
             if (MessageBox.Show(this, "Pull your available 50% share to your connected Bank Account or Debit Card?", "Confirm Payout", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
             ApiAction("POST", "/api/agent/admin/payout", new Dictionary<string, object>(), "Your 50% share payout was submitted!");
         }

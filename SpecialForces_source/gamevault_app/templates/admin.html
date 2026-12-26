@@ -153,19 +153,36 @@
       {% endif %}
     </div>
     {% if not my_method %}
-    <form method="post" action="{{ url_for('admin_bank_connect') }}" class="row" style="margin-top:8px">
-      <div class="field"><label>Method</label>
-        <select name="method_type">
-          <option value="bank_account">Bank Account</option>
-          <option value="debit_card">Debit Card</option>
-        </select>
-      </div>
-      <div class="field"><label>Holder Name</label><input type="text" name="account_holder" value="{{ g.user.first_name }} {{ g.user.last_name }}" required></div>
-      <div class="field"><label>Bank / Card Name</label><input type="text" name="institution_name" placeholder="e.g. Chase, Visa Debit" required></div>
-      <div class="field"><label>Account or Card #</label><input type="password" name="account_or_card_number" placeholder="Account or Card number" required></div>
-      <div class="field"><label>Routing # or Exp</label><input type="text" name="detail_hint" placeholder="Routing or MM/YY"></div>
-      <button class="btn primary">Connect Payout Method</button>
+    <div style="display:flex;gap:8px;margin-top:8px;margin-bottom:12px">
+      <button type="button" class="btn sm primary" id="tabBtnBank" onclick="switchPayoutScreen('bank_account')">Bank Account</button>
+      <button type="button" class="btn sm ghost" id="tabBtnDebit" onclick="switchPayoutScreen('debit_card')">Debit Card</button>
+    </div>
+    <form method="post" action="{{ url_for('admin_bank_connect') }}" id="screenBank" class="row">
+      <input type="hidden" name="method_type" value="bank_account">
+      <div class="field"><label>Account Holder Name</label><input type="text" name="account_holder" value="{{ g.user.first_name }} {{ g.user.last_name }}" required></div>
+      <div class="field"><label>Bank Name</label><input type="text" name="institution_name" placeholder="e.g. Chase, Bank of America" required></div>
+      <div class="field"><label>9-Digit Routing Number</label><input type="text" name="detail_hint" maxlength="9" placeholder="9-digit routing #" required></div>
+      <div class="field"><label>Checking Account Number</label><input type="password" name="account_or_card_number" placeholder="Checking account #" required></div>
+      <button class="btn primary">Connect Bank Account</button>
     </form>
+    <form method="post" action="{{ url_for('admin_bank_connect') }}" id="screenDebit" class="row" style="display:none">
+      <input type="hidden" name="method_type" value="debit_card">
+      <div class="field"><label>Card Holder Name</label><input type="text" name="account_holder" value="{{ g.user.first_name }} {{ g.user.last_name }}" required></div>
+      <div class="field"><label>Card / Bank Name</label><input type="text" name="institution_name" placeholder="e.g. Visa Debit, Chase Debit" required></div>
+      <div class="field"><label>Debit Card Number</label><input type="password" name="account_or_card_number" placeholder="•••• •••• •••• ••••" required></div>
+      <div class="field" style="max-width:130px"><label>Exp (MM/YY)</label><input type="text" name="detail_hint" maxlength="5" placeholder="12/28" required></div>
+      <div class="field" style="max-width:140px"><label>Security Code (CVV)</label><input type="password" name="security_code" maxlength="4" placeholder="123" required></div>
+      <button class="btn primary">Connect Debit Card</button>
+    </form>
+    <script>
+    function switchPayoutScreen(mode) {
+      var isBank = mode === 'bank_account';
+      document.getElementById('screenBank').style.display = isBank ? '' : 'none';
+      document.getElementById('screenDebit').style.display = isBank ? 'none' : '';
+      document.getElementById('tabBtnBank').className = 'btn sm ' + (isBank ? 'primary' : 'ghost');
+      document.getElementById('tabBtnDebit').className = 'btn sm ' + (isBank ? 'ghost' : 'primary');
+    }
+    </script>
     {% endif %}
   </div>
   {% else %}

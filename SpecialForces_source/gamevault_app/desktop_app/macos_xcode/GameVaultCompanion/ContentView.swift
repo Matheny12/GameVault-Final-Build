@@ -791,16 +791,76 @@ struct ContentView: View {
                 await engine.postAction("/api/agent/rules/save", body: v)
             }
         case .connectBank:
-            GenericFormSheet(title: "Connect Bank Account or Debit Card", fields: [
-                ("method_type", "Method (bank_account or debit_card)", "bank_account"),
-                ("account_holder", "Holder Name", engine.userName),
-                ("institution_name", "Bank / Card Name (e.g. Chase, Visa Debit)", ""),
-                ("account_or_card_number", "Account or Debit Card Number", ""),
-                ("detail_hint", "Routing # or Exp (MM/YY)", "")
-            ]) { v in
-                await engine.postAction("/api/agent/admin/bank/connect", body: v)
+            ConnectPayoutMethodSheet()
+        }
+    }
+}
+
+struct ConnectPayoutMethodSheet: View {
+    @EnvironmentObject var engine: GvMonitorEngine
+    @Environment(\.dismiss) private var dismiss
+    @State private var method = "bank_account"
+    @State private var holder = ""
+    @State private var inst = ""
+    @State private var number = ""
+    @State private var detail = ""
+    @State private var cvv = ""
+    @State private var errorMsg = ""
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Connect Payout Method").font(.headline).foregroundColor(.white)
+            Picker("Method", selection: $method) {
+                Text("Bank Account").tag("bank_account")
+                Text("Debit Card").tag("debit_card")
+            }.pickerStyle(.segmented)
+
+            Text(method == "bank_account" ? "Account Holder Name" : "Card Holder Name").font(.caption).foregroundColor(GvTheme.muted)
+            TextField("Holder Name", text: $holder).textFieldStyle(.roundedBorder)
+
+            Text(method == "bank_account" ? "Bank Name" : "Card / Bank Name").font(.caption).foregroundColor(GvTheme.muted)
+            TextField("Institution", text: $inst).textFieldStyle(.roundedBorder)
+
+            if method == "bank_account" {
+                Text("9-Digit Routing Number").font(.caption).foregroundColor(GvTheme.muted)
+                TextField("Routing #", text: $detail).textFieldStyle(.roundedBorder)
+                Text("Checking Account Number").font(.caption).foregroundColor(GvTheme.muted)
+                SecureField("Account #", text: $number).textFieldStyle(.roundedBorder)
+            } else {
+                Text("Debit Card Number").font(.caption).foregroundColor(GvTheme.muted)
+                SecureField("Card #", text: $number).textFieldStyle(.roundedBorder)
+                HStack {
+                    VStack(alignment: .leading) {
+                        Text("Expiration (MM/YY)").font(.caption).foregroundColor(GvTheme.muted)
+                        TextField("12/28", text: $detail).textFieldStyle(.roundedBorder)
+                    }
+                    VStack(alignment: .leading) {
+                        Text("Security Code (CVV)").font(.caption).foregroundColor(GvTheme.muted)
+                        SecureField("123", text: $cvv).textFieldStyle(.roundedBorder)
+                    }
+                }
+            }
+            if !errorMsg.isEmpty { Text(errorMsg).foregroundColor(GvTheme.red).font(.caption) }
+            HStack {
+                Spacer()
+                Button("Cancel") { dismiss() }.buttonStyle(GvButtonStyle())
+                Button(method == "bank_account" ? "Connect Bank" : "Connect Debit Card") {
+                    Task {
+                        var body: [String: Any] = [
+                            "method_type": method, "account_holder": holder,
+                            "institution_name": inst, "account_or_card_number": number, "detail_hint": detail
+                        ]
+                        if method == "debit_card" { body["security_code"] = cvv }
+                        let res = await engine.postAction("/api/agent/admin/bank/connect", body: body)
+                        if res.0 { dismiss() } else { errorMsg = res.1 ?? "Failed." }
+                    }
+                }.buttonStyle(GvButtonStyle(primary: true))
             }
         }
+        .padding(20)
+        .frame(width: 440)
+        .background(GvTheme.bg)
+        .onAppear { holder = engine.userName }
     }
 }
 

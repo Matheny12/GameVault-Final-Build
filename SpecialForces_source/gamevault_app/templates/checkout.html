@@ -11,14 +11,12 @@
 <div class="card" style="max-width:560px">
   <h2>Choose Payment Method</h2>
   <p class="hint" style="margin-bottom:14px">Pay with a <strong>Debit Card</strong> or <strong>Bank Account</strong>. Your Founder's Pass unlocks immediately across Web, Windows, macOS, Linux, and Chromebook.</p>
+  <div style="display:flex;gap:8px;margin-bottom:14px">
+    <button type="button" class="btn sm primary" id="chkTabDebit" onclick="togglePayFields('debit_card')">Debit Card</button>
+    <button type="button" class="btn sm ghost" id="chkTabBank" onclick="togglePayFields('bank_account')">Bank Account</button>
+  </div>
   <form method="post" action="{{ url_for('billing_checkout_submit') }}" id="checkoutForm">
-    <div class="field">
-      <label>Payment Method</label>
-      <select name="payment_method" id="payMethod" onchange="togglePayFields()">
-        <option value="debit_card">Debit Card</option>
-        <option value="bank_account">Bank Account (ACH)</option>
-      </select>
-    </div>
+    <input type="hidden" name="payment_method" id="payMethod" value="debit_card">
     <div class="field">
       <label>Account / Card Holder Name</label>
       <input type="text" name="holder_name" value="{{ g.user.first_name }} {{ g.user.last_name }}" required>
@@ -30,7 +28,7 @@
       </div>
       <div class="row">
         <div class="field"><label>Expiration (MM/YY)</label><input type="text" name="card_exp" placeholder="12/28" maxlength="5"></div>
-        <div class="field"><label>CVC</label><input type="password" name="card_cvc" placeholder="123" maxlength="4"></div>
+        <div class="field"><label>Security Code (CVV)</label><input type="password" name="card_cvc" placeholder="123" maxlength="4"></div>
       </div>
     </div>
     <div id="bankFields" style="display:none">
@@ -50,10 +48,13 @@
   </form>
 </div>
 <script>
-function togglePayFields() {
-  var m = document.getElementById('payMethod').value;
-  document.getElementById('debitFields').style.display = m === 'debit_card' ? '' : 'none';
-  document.getElementById('bankFields').style.display = m === 'bank_account' ? '' : 'none';
+function togglePayFields(m) {
+  document.getElementById('payMethod').value = m;
+  var isDebit = m === 'debit_card';
+  document.getElementById('debitFields').style.display = isDebit ? '' : 'none';
+  document.getElementById('bankFields').style.display = isDebit ? 'none' : '';
+  document.getElementById('chkTabDebit').className = 'btn sm ' + (isDebit ? 'primary' : 'ghost');
+  document.getElementById('chkTabBank').className = 'btn sm ' + (isDebit ? 'ghost' : 'primary');
 }
 </script>
 {% endblock %}
