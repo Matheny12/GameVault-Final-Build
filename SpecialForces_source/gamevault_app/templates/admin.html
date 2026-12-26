@@ -9,11 +9,11 @@
 </div>
 
 <div class="kpis" style="margin-bottom:18px">
-  <div class="kpi"><div class="val">{{ summary.total_users }}</div><div class="lbl">Total Users</div></div>
-  <div class="kpi"><div class="val" style="color:#fbbf24">{{ summary.admins }}</div><div class="lbl">Admins</div></div>
-  <div class="kpi"><div class="val" style="color:var(--accent)">{{ summary.founders }}</div><div class="lbl">Founder's Pass Holders</div></div>
-  <div class="kpi"><div class="val">{{ summary.rigs }}</div><div class="lbl">Registered Rigs</div></div>
-  <div class="kpi"><div class="val">{{ summary.sessions }}</div><div class="lbl">Total Sessions</div></div>
+  <div class="kpi card"><div class="v">{{ summary.total_users }}</div><div class="l">Total Users</div></div>
+  <div class="kpi card"><div class="v" style="color:#fbbf24">{{ summary.admins }}</div><div class="l">Admins</div></div>
+  <div class="kpi card"><div class="v" style="color:var(--accent)">{{ summary.founders }}</div><div class="l">Founder's Pass Holders</div></div>
+  <div class="kpi card"><div class="v">{{ summary.rigs }}</div><div class="l">Registered Rigs</div></div>
+  <div class="kpi card"><div class="v">{{ summary.sessions }}</div><div class="l">Total Sessions</div></div>
 </div>
 
 <div class="card" style="margin-bottom:18px">
@@ -25,6 +25,7 @@
       {% if qtxt %}<a href="{{ url_for('admin_panel') }}" class="btn sm ghost">Clear</a>{% endif %}
     </form>
   </div>
+  <div class="tablewrap">
   <table>
     <thead>
       <tr>
@@ -86,10 +87,12 @@
       {% endfor %}
     </tbody>
   </table>
+  </div>
 </div>
 
 <div class="card">
   <h2>Access Audit Log (USER_ACCESS_AUDIT)</h2>
+  <div class="tablewrap">
   <table>
     <thead>
       <tr><th>When</th><th>Target User</th><th>Action</th><th>Granted By</th></tr>
@@ -107,5 +110,6 @@
       {% endfor %}
     </tbody>
   </table>
+  </div>
 </div>
 {% endblock %}
