@@ -114,13 +114,21 @@ if [ -f "$RES/preconfig.json" ] && [ ! -f "$APP_SUP/config.json" ]; then
   cp "$RES/preconfig.json" "$APP_SUP/config.json"
 fi
 ARCH="$(uname -m)"
-if [ "$ARCH" = "arm64" ] && [ -x "$HERE/GameVaultCompanion-arm64" ]; then
-  exec "$HERE/GameVaultCompanion-arm64" "$@"
+SRC="$HERE/GameVaultCompanion-x64"
+if [ "$ARCH" = "arm64" ] && [ -f "$HERE/GameVaultCompanion-arm64" ]; then
+  SRC="$HERE/GameVaultCompanion-arm64"
 fi
-if [ -x "$HERE/GameVaultCompanion-x64" ]; then
-  exec "$HERE/GameVaultCompanion-x64" "$@"
+DST="$APP_SUP/GameVaultCompanion"
+if [ ! -f "$DST" ] || ! cmp -s "$SRC" "$DST"; then
+if [ ! -f "$DST" ] || ! cmp -s "$SRC" "$APP_SUP/.src_bin"; then
+  cp "$SRC" "$APP_SUP/.src_bin"
+  cp "$SRC" "$DST"
+  chmod +x "$DST"
+  /usr/bin/shasum -a 256 "$SRC" 2>/dev/null | awk '{print $1}' > "$APP_SUP/.update_sha256" || true
+  /usr/bin/xattr -dr com.apple.quarantine "$DST" >/dev/null 2>&1 || true
+  /usr/bin/codesign --force --sign - "$DST" >/dev/null 2>&1 || true
 fi
-exec "$HERE/GameVaultCompanion-arm64" "$@"
+exec "$DST" "$@" 2>>"$APP_SUP/companion.log"
 """.encode("utf-8")
 
     arm_bytes = open(OSX_ARM64_BIN, "rb").read() if os.path.isfile(OSX_ARM64_BIN) else b""

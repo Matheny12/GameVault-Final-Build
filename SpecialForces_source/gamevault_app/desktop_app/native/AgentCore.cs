@@ -595,6 +595,9 @@ public sealed class CompanionAgent
             }
             if (string.IsNullOrEmpty(remoteSha) || string.IsNullOrEmpty(dlUrl)) return false;
             if (!string.IsNullOrEmpty(LocalSha256) && remoteSha == LocalSha256) return false;
+            var shaMarker = Path.Combine(GvConfig.DataDir, ".update_sha256");
+            var curSha = File.Exists(shaMarker) ? File.ReadAllText(shaMarker).Trim().ToLowerInvariant() : LocalSha256;
+            if (!string.IsNullOrEmpty(curSha) && remoteSha == curSha) return false;
 
             var bytes = Api.DownloadBytes(dlUrl);
             var dlSha = Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
@@ -605,7 +608,13 @@ public sealed class CompanionAgent
             var tmp = exe + ".new";
             File.WriteAllBytes(tmp, bytes);
             SystemProbe.RunCmd("/bin/chmod", $"+x \"{tmp}\"");
+            if (GvConst.IsMac)
+            {
+                SystemProbe.RunCmd("/usr/bin/xattr", $"-dr com.apple.quarantine \"{tmp}\"");
+                SystemProbe.RunCmd("/usr/bin/codesign", $"--force --sign - \"{tmp}\"");
+            }
             File.Move(tmp, exe, overwrite: true);
+            try { File.WriteAllText(shaMarker, remoteSha); } catch { }
             Process.Start(new ProcessStartInfo(exe) { UseShellExecute = false });
             StopCts.Cancel();
             return true;
@@ -706,6 +715,7 @@ public sealed class CompanionAgent
         {
             _customRules = cfg["custom_rules"] as JsonArray ?? new JsonArray();
             _knownGames = cfg["known_games"] as JsonArray ?? new JsonArray();
+            if (TrySelfUpdate(cfg["companion_update"] as JsonObject)) return;
             _lastConfig = DateTime.UtcNow;
         }
         SyncRigAndGames();
@@ -732,6 +742,7 @@ public sealed class CompanionAgent
                     _customRules = c["custom_rules"] as JsonArray ?? _customRules;
                     _knownGames = c["known_games"] as JsonArray ?? _knownGames;
                     FlushOffline();
+                    if (TrySelfUpdate(c["companion_update"] as JsonObject)) return;
                 }
                 _lastConfig = DateTime.UtcNow;
             }
