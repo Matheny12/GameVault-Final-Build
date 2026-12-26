@@ -17,7 +17,14 @@
 </div>
 
 <div class="card" style="margin-bottom:18px">
-  <h2>Users &amp; Entitlements</h2>
+  <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12px">
+    <h2 style="margin:0">Users &amp; Entitlements</h2>
+    <form method="get" action="{{ url_for('admin_panel') }}" style="display:flex;gap:8px;align-items:center">
+      <input type="text" name="q" value="{{ qtxt or '' }}" placeholder="Search name, email, or #ID..." style="min-width:240px">
+      <button class="btn sm primary">Search</button>
+      {% if qtxt %}<a href="{{ url_for('admin_panel') }}" class="btn sm ghost">Clear</a>{% endif %}
+    </form>
+  </div>
   <table>
     <thead>
       <tr>

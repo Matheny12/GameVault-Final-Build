@@ -3800,14 +3800,20 @@ def admin_panel():
     if not g.user or not g.user.get("is_admin"):
         flash("Admin access required.", "error")
         return redirect(url_for("dashboard"))
-    users = q(
-        """SELECT u.user_id, u.first_name, u.last_name, u.email, u.registered_date, u.last_login,
-                  u.is_admin, u.has_founder_pass, u.plan_tier, u.founder_granted_at,
-                  (SELECT COUNT(*) FROM RIG_PROFILE r WHERE r.user_id = u.user_id) AS rig_count,
-                  (SELECT COUNT(*) FROM USER_LIB_ENTRY e WHERE e.user_id = u.user_id) AS lib_count,
-                  (SELECT COUNT(*) FROM PLAY_SESSION s JOIN USER_LIB_ENTRY e ON e.entry_id = s.entry_id WHERE e.user_id = u.user_id) AS sess_count
-           FROM USERS u ORDER BY u.is_admin DESC, u.has_founder_pass DESC, u.user_id"""
-    )
+    qtxt = (request.args.get("q") or "").strip()
+    sql = """SELECT u.user_id, u.first_name, u.last_name, u.email, u.registered_date, u.last_login,
+                    u.is_admin, u.has_founder_pass, u.plan_tier, u.founder_granted_at,
+                    (SELECT COUNT(*) FROM RIG_PROFILE r WHERE r.user_id = u.user_id) AS rig_count,
+                    (SELECT COUNT(*) FROM USER_LIB_ENTRY e WHERE e.user_id = u.user_id) AS lib_count,
+                    (SELECT COUNT(*) FROM PLAY_SESSION s JOIN USER_LIB_ENTRY e ON e.entry_id = s.entry_id WHERE e.user_id = u.user_id) AS sess_count
+             FROM USERS u"""
+    args = []
+    if qtxt:
+        pat = f"%{qtxt}%"
+        sql += " WHERE u.first_name ILIKE %s OR u.last_name ILIKE %s OR u.email ILIKE %s OR CAST(u.user_id AS TEXT) = %s"
+        args.extend([pat, pat, pat, qtxt.lstrip("#")])
+    sql += " ORDER BY u.is_admin DESC, u.has_founder_pass DESC, u.user_id"
+    users = q(sql, args)
     audits = q(
         """SELECT a.audit_id, a.action, a.created_at,
                   t.first_name || ' ' || t.last_name AS target_name, t.email AS target_email,
@@ -3824,7 +3830,7 @@ def admin_panel():
         "rigs": sum(int(u["rig_count"] or 0) for u in users),
         "sessions": sum(int(u["sess_count"] or 0) for u in users),
     }
-    return render_template("admin.html", users=users, audits=audits, summary=summary)
+    return render_template("admin.html", users=users, audits=audits, summary=summary, qtxt=qtxt)
 
 
 @app.post("/admin/user/<int:target_id>/toggle-admin")
@@ -3873,6 +3879,43 @@ def admin_toggle_founder(target_id):
         )
     flash(f"{'Granted' if new_val else 'Revoked'} Founder's Pass for {row['first_name']} {row['last_name']}.", "ok")
     return redirect(url_for("admin_panel"))
+
+
+@app.get("/api/agent/users/search")
+def api_agent_users_search():
+    user_id, err = _require_agent_user()
+    if err:
+        return err
+    qtxt = (request.args.get("q") or "").strip()
+    sql = """SELECT u.user_id, u.first_name, u.last_name, u.email, u.is_admin, u.has_founder_pass,
+                    STRING_AGG(DISTINCT pid.player_name, ', ') AS handles,
+                    (SELECT COUNT(*) FROM USER_LIB_ENTRY e WHERE e.user_id = u.user_id) AS game_count
+             FROM USERS u
+             LEFT JOIN PLAYER_IDENTITY pid ON pid.user_id = u.user_id
+             WHERE 1=1"""
+    args = []
+    if qtxt:
+        pat = f"%{qtxt}%"
+        sql += " AND (u.first_name ILIKE %s OR u.last_name ILIKE %s OR u.email ILIKE %s OR pid.player_name ILIKE %s OR CAST(u.user_id AS TEXT) = %s)"
+        args.extend([pat, pat, pat, pat, qtxt.lstrip("#")])
+    sql += " GROUP BY u.user_id ORDER BY u.first_name, u.last_name LIMIT 50"
+    rows = q(sql, args)
+    return jsonify({
+        "ok": True,
+        "users": [
+            {
+                "user_id": r["user_id"],
+                "first_name": r["first_name"],
+                "last_name": r["last_name"],
+                "email": r["email"],
+                "is_admin": bool(r["is_admin"]),
+                "has_founder_pass": bool(r["has_founder_pass"]),
+                "handles": r["handles"] or "",
+                "game_count": int(r["game_count"] or 0),
+            }
+            for r in rows
+        ],
+    })
 
 
 @app.get("/api/agent/admin/users")

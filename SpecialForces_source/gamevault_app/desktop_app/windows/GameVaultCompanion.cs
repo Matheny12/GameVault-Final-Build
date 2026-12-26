@@ -2587,9 +2587,34 @@ namespace GameVaultCompanion
         {
             int scrollIdx = 0;
             try { if (g.FirstDisplayedScrollingRowIndex >= 0) scrollIdx = g.FirstDisplayedScrollingRowIndex; } catch { }
+            int prevIdx = g.SelectedRows.Count > 0 ? g.SelectedRows[0].Index : -1;
+            string prevKey = null;
+            if (prevIdx >= 0 && prevIdx < g.Rows.Count && g.Columns.Count > 0)
+            {
+                string c0 = Convert.ToString(g.Rows[prevIdx].Cells[0].Value ?? "");
+                string c1 = g.Columns.Count > 1 ? Convert.ToString(g.Rows[prevIdx].Cells[1].Value ?? "") : "";
+                prevKey = c0 + "\u0001" + c1;
+            }
             g.SuspendLayout();
             g.Rows.Clear();
             foreach (var r in rows) g.Rows.Add(r);
+            int targetIdx = -1;
+            if (prevKey != null && g.Rows.Count > 0 && g.Columns.Count > 0)
+            {
+                for (int i = 0; i < g.Rows.Count; i++)
+                {
+                    string c0 = Convert.ToString(g.Rows[i].Cells[0].Value ?? "");
+                    string c1 = g.Columns.Count > 1 ? Convert.ToString(g.Rows[i].Cells[1].Value ?? "") : "";
+                    if ((c0 + "\u0001" + c1) == prevKey) { targetIdx = i; break; }
+                }
+            }
+            if (targetIdx < 0 && prevIdx >= 0 && prevIdx < g.Rows.Count) targetIdx = prevIdx;
+            if (targetIdx >= 0 && targetIdx < g.Rows.Count)
+            {
+                g.ClearSelection();
+                g.Rows[targetIdx].Selected = true;
+                try { if (g.Columns.Count > 0) g.CurrentCell = g.Rows[targetIdx].Cells[0]; } catch { }
+            }
             if (scrollIdx > 0 && scrollIdx < g.Rows.Count)
             {
                 try { g.FirstDisplayedScrollingRowIndex = scrollIdx; } catch { }
@@ -2996,6 +3021,7 @@ namespace GameVaultCompanion
         private readonly List<Dictionary<string, object>> _catItems = new List<Dictionary<string, object>>();
 
         // Friends & Peers controls
+        private TextBox _txtFriendSearch;
         private DataGridView _dgFriends, _dgPeers;
         private readonly List<Dictionary<string, object>> _friendItems = new List<Dictionary<string, object>>();
         private readonly List<Dictionary<string, object>> _peerItems = new List<Dictionary<string, object>>();
@@ -3010,6 +3036,7 @@ namespace GameVaultCompanion
         // Admin controls
         private TabControl _tabs;
         private TabPage _tAdmin;
+        private TextBox _txtAdminSearch;
         private DataGridView _dgAdminUsers;
         private readonly List<Dictionary<string, object>> _adminUserItems = new List<Dictionary<string, object>>();
         private bool _isAdmin = false;
@@ -3321,7 +3348,11 @@ namespace GameVaultCompanion
             // 7. Friends & Peers Tab
             var tFriends = new TabPage("Friends & Peers") { BackColor = GvDarkTheme.Bg, Padding = new Padding(10) };
             var frBar = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 38, BackColor = GvDarkTheme.Card, Padding = new Padding(6, 4, 6, 4) };
-            var btnFrAdd = GvDarkTheme.MakeBtn("+ Add Friend", true);
+            _txtFriendSearch = new TextBox { Width = 160, BackColor = GvDarkTheme.Bg, ForeColor = Color.White, BorderStyle = BorderStyle.FixedSingle, Margin = new Padding(0, 4, 8, 0) };
+            _txtFriendSearch.TextChanged += delegate { RefreshFriendsAndPeersGrids(); };
+            var btnFrSearch = GvDarkTheme.MakeBtn("Search Accounts", true);
+            btnFrSearch.Click += delegate { ShowSearchAccountsDialog(); };
+            var btnFrAdd = GvDarkTheme.MakeBtn("+ Add Friend", false);
             btnFrAdd.Click += delegate { ShowAddFriendDialog(); };
             var btnFrView = GvDarkTheme.MakeBtn("View Profile / Accept", false);
             btnFrView.Click += delegate { ViewOrAcceptFriend(); };
@@ -3331,7 +3362,10 @@ namespace GameVaultCompanion
             btnPeerAdd.Click += delegate { ShowAddPeerDialog(); };
             var btnPeerDel = GvDarkTheme.MakeBtn("Remove Peer", false);
             btnPeerDel.Click += delegate { DeleteSelectedPeer(); };
-            frBar.Controls.AddRange(new Control[] { btnFrAdd, btnFrView, btnFrDel, btnPeerAdd, btnPeerDel });
+            frBar.Controls.AddRange(new Control[] {
+                new Label { Text = "Filter:", AutoSize = true, ForeColor = GvDarkTheme.Muted, Margin = new Padding(0, 7, 4, 0) },
+                _txtFriendSearch, btnFrSearch, btnFrAdd, btnFrView, btnFrDel, btnPeerAdd, btnPeerDel
+            });
 
             var frSplit = new SplitContainer { Dock = DockStyle.Fill, Orientation = Orientation.Horizontal, SplitterDistance = 240 };
             var frCard = MakeCardPanel(8); frCard.Dock = DockStyle.Fill;
@@ -3418,11 +3452,16 @@ namespace GameVaultCompanion
             // 9. Admin Tab (added dynamically when is_admin == true)
             _tAdmin = new TabPage("Admin") { BackColor = GvDarkTheme.Bg, Padding = new Padding(10) };
             var admBar = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 38, BackColor = GvDarkTheme.Card, Padding = new Padding(6, 4, 6, 4) };
+            _txtAdminSearch = new TextBox { Width = 210, BackColor = GvDarkTheme.Bg, ForeColor = Color.White, BorderStyle = BorderStyle.FixedSingle, Margin = new Padding(0, 4, 10, 0) };
+            _txtAdminSearch.TextChanged += delegate { RefreshAdminUsersGrid(); };
             var btnAdmFounder = GvDarkTheme.MakeBtn("Give / Revoke Founder Pass", true);
             btnAdmFounder.Click += delegate { ToggleAdminEntitlement("has_founder_pass"); };
             var btnAdmRole = GvDarkTheme.MakeBtn("Make / Revoke Admin", false);
             btnAdmRole.Click += delegate { ToggleAdminEntitlement("is_admin"); };
-            admBar.Controls.AddRange(new Control[] { btnAdmFounder, btnAdmRole });
+            admBar.Controls.AddRange(new Control[] {
+                new Label { Text = "Search Account:", AutoSize = true, ForeColor = GvDarkTheme.Muted, Margin = new Padding(0, 7, 4, 0) },
+                _txtAdminSearch, btnAdmFounder, btnAdmRole
+            });
             var admCard = MakeCardPanel(8); admCard.Dock = DockStyle.Fill;
             _dgAdminUsers = GvDarkTheme.MakeGrid(new string[] { "ID", "User", "Email", "Plan", "Admin", "Founder Pass", "Rigs", "Games" }, new int[] { 6, 18, 24, 10, 10, 14, 9, 9 });
             admCard.Controls.Add(_dgAdminUsers);
@@ -3608,33 +3647,7 @@ namespace GameVaultCompanion
             RefreshCatalogGrid();
 
             // Friends & Peers
-            _friendItems.Clear();
-            var fRows = new List<string[]>();
-            foreach (object fo in GvJson.Arr(ov, "friends"))
-            {
-                var fr = fo as Dictionary<string, object>; if (fr == null) continue;
-                _friendItems.Add(fr);
-                fRows.Add(new string[] {
-                    (GvJson.Str(fr, "first_name") + " " + GvJson.Str(fr, "last_name")).Trim(),
-                    GvJson.Str(fr, "status"), GvJson.Str(fr, "handles"),
-                    GvJson.Int(fr, "entries_count", 0).ToString(), string.Format("{0:0.0} h", GvJson.Dbl(fr, "hours_total", 0))
-                });
-            }
-            GvDarkTheme.PopulateGrid(_dgFriends, fRows);
-
-            _peerItems.Clear();
-            var pRows = new List<string[]>();
-            foreach (object po in GvJson.Arr(ov, "peers"))
-            {
-                var pr = po as Dictionary<string, object>; if (pr == null) continue;
-                _peerItems.Add(pr);
-                pRows.Add(new string[] {
-                    GvJson.Str(pr, "peer_name"), GvText.CleanGameTitle(GvJson.Str(pr, "game_title"), ""),
-                    GvJson.Str(pr, "storefront"), GvJson.Str(pr, "peer_source"),
-                    string.IsNullOrEmpty(GvJson.Str(pr, "matched_name")) ? "-" : GvJson.Str(pr, "matched_name")
-                });
-            }
-            GvDarkTheme.PopulateGrid(_dgPeers, pRows);
+            RefreshFriendsAndPeersGrids();
 
             // Account & PCs
             var usr = GvJson.Dict(ov, "user");
@@ -3649,27 +3662,7 @@ namespace GameVaultCompanion
                 else if (!_isAdmin && _tabs.TabPages.Contains(_tAdmin)) _tabs.TabPages.Remove(_tAdmin);
             }
 
-            _adminUserItems.Clear();
-            if (_isAdmin)
-            {
-                var admRows = new List<string[]>();
-                foreach (object ao in GvJson.Arr(ov, "admin_users"))
-                {
-                    var au = ao as Dictionary<string, object>; if (au == null) continue;
-                    _adminUserItems.Add(au);
-                    admRows.Add(new string[] {
-                        "#" + GvJson.Int(au, "user_id", 0),
-                        (GvJson.Str(au, "first_name") + " " + GvJson.Str(au, "last_name")).Trim(),
-                        GvJson.Str(au, "email"),
-                        GvJson.Bool(au, "has_founder_pass") ? "Founder" : "Free",
-                        GvJson.Bool(au, "is_admin") ? "Yes" : "No",
-                        GvJson.Bool(au, "has_founder_pass") ? "Unlocked" : "Locked",
-                        GvJson.Int(au, "rigs", 0).ToString(),
-                        GvJson.Int(au, "entries", 0).ToString()
-                    });
-                }
-                GvDarkTheme.PopulateGrid(_dgAdminUsers, admRows);
-            }
+            if (_isAdmin) RefreshAdminUsersGrid();
 
             _rigItems.Clear();
             foreach (object ro in GvJson.Arr(ov, "rigs"))
@@ -4408,6 +4401,141 @@ namespace GameVaultCompanion
             if (idx < 0) { MessageBox.Show(this, "Select a user row first.", "GameVault Admin"); return; }
             int targetId = GvJson.Int(_adminUserItems[idx], "user_id", 0);
             ApiAction("POST", "/api/agent/admin/user/" + targetId + "/entitlement", new Dictionary<string, object> { { "field", field } }, null);
+        }
+
+        private void RefreshAdminUsersGrid()
+        {
+            var ov = _bridge.ReadRawOverview();
+            if (ov == null || !_isAdmin) return;
+            string qTxt = (_txtAdminSearch != null ? _txtAdminSearch.Text : "").Trim().ToLowerInvariant();
+            _adminUserItems.Clear();
+            var admRows = new List<string[]>();
+            foreach (object ao in GvJson.Arr(ov, "admin_users"))
+            {
+                var au = ao as Dictionary<string, object>; if (au == null) continue;
+                string fullName = (GvJson.Str(au, "first_name") + " " + GvJson.Str(au, "last_name")).Trim();
+                string email = GvJson.Str(au, "email");
+                string idStr = "#" + GvJson.Int(au, "user_id", 0);
+                if (!string.IsNullOrEmpty(qTxt) &&
+                    fullName.ToLowerInvariant().IndexOf(qTxt, StringComparison.Ordinal) < 0 &&
+                    email.ToLowerInvariant().IndexOf(qTxt, StringComparison.Ordinal) < 0 &&
+                    idStr.IndexOf(qTxt, StringComparison.Ordinal) < 0)
+                    continue;
+                _adminUserItems.Add(au);
+                admRows.Add(new string[] {
+                    idStr, fullName, email,
+                    GvJson.Bool(au, "has_founder_pass") ? "Founder" : "Free",
+                    GvJson.Bool(au, "is_admin") ? "Yes" : "No",
+                    GvJson.Bool(au, "has_founder_pass") ? "Unlocked" : "Locked",
+                    GvJson.Int(au, "rigs", 0).ToString(),
+                    GvJson.Int(au, "entries", 0).ToString()
+                });
+            }
+            GvDarkTheme.PopulateGrid(_dgAdminUsers, admRows);
+        }
+
+        private void RefreshFriendsAndPeersGrids()
+        {
+            var ov = _bridge.ReadRawOverview();
+            if (ov == null) return;
+            string qTxt = (_txtFriendSearch != null ? _txtFriendSearch.Text : "").Trim().ToLowerInvariant();
+
+            _friendItems.Clear();
+            var fRows = new List<string[]>();
+            foreach (object fo in GvJson.Arr(ov, "friends"))
+            {
+                var fr = fo as Dictionary<string, object>; if (fr == null) continue;
+                string nm = (GvJson.Str(fr, "first_name") + " " + GvJson.Str(fr, "last_name")).Trim();
+                string handles = GvJson.Str(fr, "handles");
+                string email = GvJson.Str(fr, "email");
+                if (!string.IsNullOrEmpty(qTxt) &&
+                    nm.ToLowerInvariant().IndexOf(qTxt, StringComparison.Ordinal) < 0 &&
+                    handles.ToLowerInvariant().IndexOf(qTxt, StringComparison.Ordinal) < 0 &&
+                    email.ToLowerInvariant().IndexOf(qTxt, StringComparison.Ordinal) < 0)
+                    continue;
+                _friendItems.Add(fr);
+                fRows.Add(new string[] {
+                    nm, GvJson.Str(fr, "status"), handles,
+                    GvJson.Int(fr, "entries_count", 0).ToString(), string.Format("{0:0.0} h", GvJson.Dbl(fr, "hours_total", 0))
+                });
+            }
+            GvDarkTheme.PopulateGrid(_dgFriends, fRows);
+
+            _peerItems.Clear();
+            var pRows = new List<string[]>();
+            foreach (object po in GvJson.Arr(ov, "peers"))
+            {
+                var pr = po as Dictionary<string, object>; if (pr == null) continue;
+                string pn = GvJson.Str(pr, "peer_name");
+                string gt = GvText.CleanGameTitle(GvJson.Str(pr, "game_title"), "");
+                string mn = GvJson.Str(pr, "matched_name");
+                if (!string.IsNullOrEmpty(qTxt) &&
+                    pn.ToLowerInvariant().IndexOf(qTxt, StringComparison.Ordinal) < 0 &&
+                    gt.ToLowerInvariant().IndexOf(qTxt, StringComparison.Ordinal) < 0 &&
+                    mn.ToLowerInvariant().IndexOf(qTxt, StringComparison.Ordinal) < 0)
+                    continue;
+                _peerItems.Add(pr);
+                pRows.Add(new string[] {
+                    pn, gt, GvJson.Str(pr, "storefront"), GvJson.Str(pr, "peer_source"),
+                    string.IsNullOrEmpty(mn) ? "-" : mn
+                });
+            }
+            GvDarkTheme.PopulateGrid(_dgPeers, pRows);
+        }
+
+        private void ShowSearchAccountsDialog()
+        {
+            if (_bridge.Api == null) return;
+            using (var dlg = GvModal.CreateDialog("Search GameVault Accounts", 640, 440))
+            {
+                var top = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 42, BackColor = GvDarkTheme.Card, Padding = new Padding(8, 6, 8, 6) };
+                var tbQ = new TextBox { Width = 280, BackColor = GvDarkTheme.Bg, ForeColor = Color.White, BorderStyle = BorderStyle.FixedSingle, Margin = new Padding(0, 4, 8, 0) };
+                var btnGo = GvDarkTheme.MakeBtn("Search", true);
+                var btnAdd = GvDarkTheme.MakeBtn("+ Add Selected as Friend", false);
+                top.Controls.AddRange(new Control[] { tbQ, btnGo, btnAdd });
+
+                var dg = GvDarkTheme.MakeGrid(new string[] { "ID", "Name", "Email", "Handles", "Games", "Tier" }, new int[] { 8, 22, 26, 22, 10, 12 });
+                var foundUsers = new List<Dictionary<string, object>>();
+
+                Action doSearch = delegate
+                {
+                    var res = _bridge.Api.Request("GET", "/api/agent/users/search?q=" + Uri.EscapeDataString(tbQ.Text.Trim()), null);
+                    foundUsers.Clear();
+                    var rows = new List<string[]>();
+                    if (res != null && GvJson.Bool(res, "ok"))
+                    {
+                        foreach (object uo in GvJson.Arr(res, "users"))
+                        {
+                            var u = uo as Dictionary<string, object>; if (u == null) continue;
+                            foundUsers.Add(u);
+                            rows.Add(new string[] {
+                                "#" + GvJson.Int(u, "user_id", 0),
+                                (GvJson.Str(u, "first_name") + " " + GvJson.Str(u, "last_name")).Trim(),
+                                GvJson.Str(u, "email"),
+                                GvJson.Str(u, "handles"),
+                                GvJson.Int(u, "game_count", 0).ToString(),
+                                GvJson.Bool(u, "has_founder_pass") ? "Founder" : "Free"
+                            });
+                        }
+                    }
+                    GvDarkTheme.PopulateGrid(dg, rows);
+                };
+
+                btnGo.Click += delegate { doSearch(); };
+                tbQ.KeyDown += delegate(object s, KeyEventArgs e) { if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; doSearch(); } };
+                btnAdd.Click += delegate
+                {
+                    int idx = SelectedIndex(dg, foundUsers.Count);
+                    if (idx < 0) { MessageBox.Show(dlg, "Select an account first.", "GameVault"); return; }
+                    if (ApiAction("POST", "/api/agent/friends/add", new Dictionary<string, object> {
+                        { "friend_user_id", GvJson.Int(foundUsers[idx], "user_id", 0) }
+                    }, "Added friend!")) dlg.Close();
+                };
+
+                dlg.Controls.AddRange(new Control[] { dg, top });
+                doSearch();
+                dlg.ShowDialog(this);
+            }
         }
 
         private void CheckForUpdatesFromSite()

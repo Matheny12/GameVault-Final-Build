@@ -21,6 +21,8 @@ struct ContentView: View {
     @State private var libSearch = ""
     @State private var libStatus = "All"
     @State private var catSection = "Games"
+    @State private var adminSearch = ""
+    @State private var friendSearch = ""
 
     var body: some View {
         VStack(spacing: 0) {
@@ -309,9 +311,19 @@ struct ContentView: View {
     }
 
     private var friendsView: some View {
-        let friends = engine.overview["friends"] as? [[String: Any]] ?? []
-        let peers = engine.overview["peers"] as? [[String: Any]] ?? []
+        let q = friendSearch.lowercased()
+        let friends = (engine.overview["friends"] as? [[String: Any]] ?? []).filter { f in
+            let nm = "\(f["first_name"] as? String ?? "") \(f["last_name"] as? String ?? "") \(f["handles"] as? String ?? "")".lowercased()
+            return q.isEmpty || nm.contains(q)
+        }
+        let peers = (engine.overview["peers"] as? [[String: Any]] ?? []).filter { p in
+            let nm = "\(p["peer_name"] as? String ?? "") \(p["game_title"] as? String ?? "")".lowercased()
+            return q.isEmpty || nm.contains(q)
+        }
         return VStack(alignment: .leading, spacing: 12) {
+            TextField("Search friends, handles, or peers...", text: $friendSearch)
+                .textFieldStyle(.roundedBorder)
+                .frame(width: 280)
             GvCard {
                 VStack(alignment: .leading, spacing: 8) {
                     Text("Friends (\(friends.count))").font(.headline).foregroundColor(.white)
@@ -379,11 +391,21 @@ struct ContentView: View {
     }
 
     private var adminView: some View {
-        let users = engine.overview["admin_users"] as? [[String: Any]] ?? []
+        let q = adminSearch.lowercased()
+        let users = (engine.overview["admin_users"] as? [[String: Any]] ?? []).filter { u in
+            let txt = "#\(u["user_id"] as? Int ?? 0) \(u["first_name"] as? String ?? "") \(u["last_name"] as? String ?? "") \(u["email"] as? String ?? "")".lowercased()
+            return q.isEmpty || txt.contains(q)
+        }
         return GvCard {
             VStack(alignment: .leading, spacing: 10) {
-                Text("Admin Console — Users & Founder's Pass (\(users.count))")
-                    .font(.headline).foregroundColor(.white)
+                HStack {
+                    Text("Admin Console — Users & Founder's Pass (\(users.count))")
+                        .font(.headline).foregroundColor(.white)
+                    Spacer()
+                    TextField("Search account name, email, or #ID...", text: $adminSearch)
+                        .textFieldStyle(.roundedBorder)
+                        .frame(width: 260)
+                }
                 ForEach(Array(users.enumerated()), id: \.offset) { _, u in
                     let uid = u["user_id"] as? Int ?? 0
                     let isAdm = (u["is_admin"] as? Bool) ?? false
