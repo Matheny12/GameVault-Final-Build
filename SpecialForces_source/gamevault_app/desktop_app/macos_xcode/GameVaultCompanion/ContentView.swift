@@ -418,14 +418,21 @@ struct ContentView: View {
                                 .font(.system(size: 11)).foregroundColor(GvTheme.muted)
                         }
                         Spacer()
-                        Button(isFnd ? "Revoke Founder Pass" : "Give Founder Pass") {
-                            Task { _ = await engine.postAction("/api/agent/admin/user/\(uid)/entitlement", body: ["field": "has_founder_pass"]) }
+                        let fullName = "\(u["first_name"] as? String ?? "") \(u["last_name"] as? String ?? "")".trimmingCharacters(in: .whitespaces).lowercased()
+                        if uid == 1 || fullName == "tyler matheny" {
+                            Text("Protected Owner")
+                                .font(.system(size: 11, weight: .bold))
+                                .foregroundColor(.orange)
+                        } else {
+                            Button(isFnd ? "Revoke Founder Pass" : "Give Founder Pass") {
+                                Task { _ = await engine.postAction("/api/agent/admin/user/\(uid)/entitlement", body: ["field": "has_founder_pass"]) }
+                            }
+                            .buttonStyle(GvButtonStyle(primary: !isFnd))
+                            Button(isAdm ? "Revoke Admin" : "Make Admin") {
+                                Task { _ = await engine.postAction("/api/agent/admin/user/\(uid)/entitlement", body: ["field": "is_admin"]) }
+                            }
+                            .buttonStyle(GvButtonStyle())
                         }
-                        .buttonStyle(GvButtonStyle(primary: !isFnd))
-                        Button(isAdm ? "Revoke Admin" : "Make Admin") {
-                            Task { _ = await engine.postAction("/api/agent/admin/user/\(uid)/entitlement", body: ["field": "is_admin"]) }
-                        }
-                        .buttonStyle(GvButtonStyle())
                     }
                     Divider().background(GvTheme.line)
                 }

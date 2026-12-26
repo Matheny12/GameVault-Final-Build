@@ -3833,18 +3833,28 @@ def admin_panel():
     return render_template("admin.html", users=users, audits=audits, summary=summary, qtxt=qtxt)
 
 
+def _is_protected_owner(row):
+    if not row:
+        return False
+    full = f"{row.get('first_name') or ''} {row.get('last_name') or ''}".strip().lower()
+    return row.get("user_id") == 1 or full == "tyler matheny"
+
+
 @app.post("/admin/user/<int:target_id>/toggle-admin")
 def admin_toggle_admin(target_id):
     if not g.user or not g.user.get("is_admin"):
         abort(403)
-    if target_id == uid():
-        flash("You cannot revoke your own admin access.", "error")
-        return redirect(url_for("admin_panel"))
-    row = q("SELECT first_name, last_name, is_admin FROM USERS WHERE user_id = %s", (target_id,), one=True)
+    row = q("SELECT user_id, first_name, last_name, is_admin FROM USERS WHERE user_id = %s", (target_id,), one=True)
     if not row:
         flash("User not found.", "error")
         return redirect(url_for("admin_panel"))
     new_val = not bool(row["is_admin"])
+    if _is_protected_owner(row) and not new_val:
+        flash("Tyler Matheny is the protected owner account—Admin access cannot be removed.", "error")
+        return redirect(url_for("admin_panel"))
+    if target_id == uid() and not new_val:
+        flash("You cannot revoke your own admin access.", "error")
+        return redirect(url_for("admin_panel"))
     with tx() as cur:
         cur.execute("UPDATE USERS SET is_admin = %s WHERE user_id = %s", (new_val, target_id))
         cur.execute(
@@ -3859,11 +3869,14 @@ def admin_toggle_admin(target_id):
 def admin_toggle_founder(target_id):
     if not g.user or not g.user.get("is_admin"):
         abort(403)
-    row = q("SELECT first_name, last_name, has_founder_pass FROM USERS WHERE user_id = %s", (target_id,), one=True)
+    row = q("SELECT user_id, first_name, last_name, has_founder_pass FROM USERS WHERE user_id = %s", (target_id,), one=True)
     if not row:
         flash("User not found.", "error")
         return redirect(url_for("admin_panel"))
     new_val = not bool(row["has_founder_pass"])
+    if _is_protected_owner(row) and not new_val:
+        flash("Tyler Matheny is the protected owner account—Founder's Pass cannot be removed.", "error")
+        return redirect(url_for("admin_panel"))
     with tx() as cur:
         cur.execute(
             """UPDATE USERS
@@ -3949,10 +3962,12 @@ def api_agent_admin_entitlement(target_id):
         return jsonify({"ok": False, "error": "Invalid entitlement field."}), 400
     if field == "is_admin" and target_id == user_id:
         return jsonify({"ok": False, "error": "You cannot revoke your own admin access."}), 400
-    row = q("SELECT user_id, is_admin, has_founder_pass FROM USERS WHERE user_id = %s", (target_id,), one=True)
+    row = q("SELECT user_id, first_name, last_name, is_admin, has_founder_pass FROM USERS WHERE user_id = %s", (target_id,), one=True)
     if not row:
         return jsonify({"ok": False, "error": "User not found."}), 404
     new_val = not bool(row[field]) if "value" not in d else bool(d["value"])
+    if _is_protected_owner(row) and not new_val:
+        return jsonify({"ok": False, "error": "Tyler Matheny is the protected owner account—Admin and Founder's Pass cannot be removed."}), 403
     with tx() as cur:
         if field == "is_admin":
             cur.execute("UPDATE USERS SET is_admin = %s WHERE user_id = %s", (new_val, target_id))

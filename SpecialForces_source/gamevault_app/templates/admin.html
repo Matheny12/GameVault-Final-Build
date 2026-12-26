@@ -70,17 +70,22 @@
         <td>{{ u.rig_count }}</td>
         <td>{{ u.lib_count }}</td>
         <td style="display:flex;gap:8px;flex-wrap:wrap">
-          <form class="inline" method="post" action="{{ url_for('admin_toggle_founder', target_id=u.user_id) }}">
-            <button class="btn sm {{ 'ghost' if u.has_founder_pass else 'primary' }}">
-              {{ "Revoke Founder Pass" if u.has_founder_pass else "Give Founder Pass" }}
-            </button>
-          </form>
-          {% if u.user_id != g.user.user_id %}
-          <form class="inline" method="post" action="{{ url_for('admin_toggle_admin', target_id=u.user_id) }}">
-            <button class="btn sm ghost">
-              {{ "Revoke Admin" if u.is_admin else "Make Admin" }}
-            </button>
-          </form>
+          {% set is_owner = (u.user_id == 1) or ((u.first_name ~ ' ' ~ u.last_name)|lower == 'tyler matheny') %}
+          {% if is_owner %}
+            <span class="tag" style="background:rgba(251,191,36,.15);color:#fbbf24;border:1px solid rgba(251,191,36,.35)">Protected Owner</span>
+          {% else %}
+            <form class="inline" method="post" action="{{ url_for('admin_toggle_founder', target_id=u.user_id) }}">
+              <button class="btn sm {{ 'ghost' if u.has_founder_pass else 'primary' }}">
+                {{ "Revoke Founder Pass" if u.has_founder_pass else "Give Founder Pass" }}
+              </button>
+            </form>
+            {% if u.user_id != g.user.user_id %}
+            <form class="inline" method="post" action="{{ url_for('admin_toggle_admin', target_id=u.user_id) }}">
+              <button class="btn sm ghost">
+                {{ "Revoke Admin" if u.is_admin else "Make Admin" }}
+              </button>
+            </form>
+            {% endif %}
           {% endif %}
         </td>
       </tr>

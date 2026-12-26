@@ -4399,7 +4399,14 @@ namespace GameVaultCompanion
         {
             int idx = SelectedIndex(_dgAdminUsers, _adminUserItems.Count);
             if (idx < 0) { MessageBox.Show(this, "Select a user row first.", "GameVault Admin"); return; }
-            int targetId = GvJson.Int(_adminUserItems[idx], "user_id", 0);
+            var target = _adminUserItems[idx];
+            int targetId = GvJson.Int(target, "user_id", 0);
+            string fullName = (GvJson.Str(target, "first_name") + " " + GvJson.Str(target, "last_name")).Trim();
+            if (targetId == 1 || fullName.Equals("Tyler Matheny", StringComparison.OrdinalIgnoreCase))
+            {
+                MessageBox.Show(this, "Tyler Matheny is the protected owner account — Admin and Founder's Pass cannot be removed.", "GameVault Admin", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
             ApiAction("POST", "/api/agent/admin/user/" + targetId + "/entitlement", new Dictionary<string, object> { { "field", field } }, null);
         }
 
