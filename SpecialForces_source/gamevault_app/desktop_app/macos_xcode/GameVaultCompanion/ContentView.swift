@@ -134,12 +134,28 @@ struct ContentView: View {
                     .foregroundColor(GvTheme.muted)
             }
             HStack(spacing: 8) {
+                Text("Tracked PC:")
+                    .font(.system(size: 12, weight: .bold))
+                    .foregroundColor(GvTheme.muted)
+                let knownRigs = ((engine.overview["monitor"] as? [String: Any])?["known_rigs"] as? [[String: Any]] ?? [])
+                    .compactMap { $0["rig_name"] as? String }
+                    .filter { !$0.isEmpty }
+                let choices = ["Auto (Active / Latest PC)"] + knownRigs
+                Picker("", selection: Binding(
+                    get: { choices.contains(engine.selectedRig) ? engine.selectedRig : choices[0] },
+                    set: { engine.selectTrackedRig($0) }
+                )) {
+                    ForEach(choices, id: \.self) { Text($0).tag($0) }
+                }
+                .labelsHidden()
+                .frame(width: 210)
+                Button(engine.overlayVisible ? "Hide FPS Overlay" : "Mini FPS Overlay") { engine.toggleOverlay() }
+                    .buttonStyle(GvButtonStyle(primary: true))
                 Button("Scan Games") { engine.scanInstalledGames() }.buttonStyle(GvButtonStyle())
                 Button("Sync Now") { Task { await engine.refreshNow() } }.buttonStyle(GvButtonStyle())
-                Button("Grant Games Folder") { engine.authorizeGamesFolder() }.buttonStyle(GvButtonStyle())
                 Button("Open Web App") {
                     if let url = URL(string: engine.serverUrl) { NSWorkspace.shared.open(url) }
-                }.buttonStyle(GvButtonStyle(primary: true))
+                }.buttonStyle(GvButtonStyle())
                 Button("Switch Account") { activeSheet = .signIn }.buttonStyle(GvButtonStyle())
                 Spacer()
             }
@@ -207,10 +223,16 @@ struct ContentView: View {
     }
 
     private var liveView: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        let mon = engine.overview["monitor"] as? [String: Any] ?? [:]
+        let sp = mon["pc_specs"] as? [String: Any] ?? engine.rigSpecs
+        let devices = mon["known_rigs"] as? [[String: Any]] ?? []
+        let remoteActive = mon["active_session"] as? [String: Any]
+        let liveStats = remoteActive?["in_game_stats"] as? [[String: Any]] ?? []
+
+        return VStack(alignment: .leading, spacing: 12) {
             GvCard {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text(engine.isPlaying ? "[LIVE] Tracking Active Session" : "Standby • Menu Bar Agent Active")
+                    Text(engine.isPlaying ? "[REC] Tracking Active Session" : "[READY] Standby • Menu Bar Agent Active")
                         .font(.system(size: 12, weight: .bold))
                         .foregroundColor(engine.isPlaying ? GvTheme.green : GvTheme.accent)
                     Text(engine.activeGame?.title ?? "Ready on \(engine.rigName)")
@@ -220,10 +242,60 @@ struct ContentView: View {
                 }.frame(maxWidth: .infinity, alignment: .leading)
             }
             HStack(spacing: 10) {
-                GvKpiCard(title: "Status", value: engine.isPlaying ? "Playing" : "Idle", highlight: true)
-                GvKpiCard(title: "Rig", value: engine.rigName)
-                GvKpiCard(title: "Installed Scanned", value: "\(engine.installedGames.count)")
-                GvKpiCard(title: "Auto-Start", value: engine.launchAtLogin ? "Enabled" : "Off")
+                GvKpiCard(title: "Live / Avg FPS", value: engine.isPlaying ? "Tracking" : "Idle", highlight: true)
+                GvKpiCard(title: "Live / Avg CPU", value: engine.isPlaying ? String(format: "%.0f%% / %.0f%%", engine.liveCpu, engine.avgCpu) : String(format: "%.0f%%", engine.liveCpu))
+                GvKpiCard(title: "Peak Memory", value: "\(engine.peakMemMb) MB")
+                GvKpiCard(title: "Elapsed | Status", value: engine.isPlaying ? "\(engine.elapsedSec / 60)m \(engine.elapsedSec % 60)s" : (engine.cloudOnline ? "Cloud Ready" : "Offline"))
+                GvKpiCard(title: "Queue / Auto-Start", value: "\(engine.pendingQueueCount) • \(engine.launchAtLogin ? "On" : "Off")")
+            }
+            HStack(alignment: .top, spacing: 12) {
+                GvCard {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Tracked PC Hardware & Readiness").font(.headline).foregroundColor(.white)
+                        Text("Rig: \(sp["rig_name"] as? String ?? engine.rigName)\nCPU: \(sp["cpu_model"] as? String ?? "-")\nGPU: \(sp["gpu_model"] as? String ?? "-")\nOS: \(sp["driver_version"] as? String ?? "-")\nRAM: \(sp["ram_gb"] as? Int ?? 0) GB")
+                            .font(.system(size: 12)).foregroundColor(GvTheme.text)
+                        Divider().background(GvTheme.line)
+                        Text(engine.cloudOnline ? "✓ Cloud Synced • \(engine.installedGames.count) games scanned" : "⚠ Offline • Buffering locally")
+                            .font(.system(size: 12, weight: .semibold)).foregroundColor(engine.cloudOnline ? GvTheme.green : GvTheme.red)
+                    }
+                }
+                GvCard {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Live Telemetry & In-Game Stats (\(liveStats.count))").font(.headline).foregroundColor(.white)
+                        if liveStats.isEmpty {
+                            Text("No live in-game stats reported yet.").font(.caption).foregroundColor(GvTheme.muted)
+                        } else {
+                            ForEach(Array(liveStats.enumerated()), id: \.offset) { _, st in
+                                HStack {
+                                    Text(st["stat_label"] as? String ?? "").foregroundColor(.white)
+                                    Spacer()
+                                    Text("\(st["stat_value"] as? String ?? "") \(st["stat_unit"] as? String ?? "")").foregroundColor(GvTheme.accent)
+                                }.font(.system(size: 12))
+                                Divider().background(GvTheme.line)
+                            }
+                        }
+                    }
+                }
+            }
+            GvCard {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Connected Devices & Multi-PC Status (\(devices.count))").font(.headline).foregroundColor(.white)
+                    if devices.isEmpty {
+                        Text("No other devices connected yet.").font(.caption).foregroundColor(GvTheme.muted)
+                    } else {
+                        ForEach(Array(devices.enumerated()), id: \.offset) { _, d in
+                            let playing = (d["playing"] as? Bool) ?? false
+                            let online = (d["online"] as? Bool) ?? false
+                            HStack {
+                                Text(d["rig_name"] as? String ?? "").foregroundColor(.white).fontWeight(.semibold)
+                                Spacer()
+                                Text(playing ? "PLAYING: \(d["active_title"] as? String ?? "")" : (online ? "Online" : "Standby"))
+                                    .font(.system(size: 12)).foregroundColor(playing ? GvTheme.green : GvTheme.muted)
+                            }
+                            Divider().background(GvTheme.line)
+                        }
+                    }
+                }
             }
         }
     }
@@ -260,6 +332,24 @@ struct ContentView: View {
                             }.buttonStyle(GvButtonStyle())
                         }
                         Divider().background(GvTheme.line)
+                    }
+                }
+            }
+            GvCard {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Installed Mac Games Detected (\(engine.installedGames.count))").font(.headline).foregroundColor(.white)
+                    if engine.installedGames.isEmpty {
+                        Text("Click Scan Games to detect Steam, Minecraft, and /Applications games.").font(.caption).foregroundColor(GvTheme.muted)
+                    } else {
+                        ForEach(Array(engine.installedGames.enumerated()), id: \.offset) { _, g in
+                            HStack {
+                                Text(g["title"] as? String ?? "").foregroundColor(.white).fontWeight(.semibold)
+                                Spacer()
+                                Text("\(g["storefront"] as? String ?? "") • \(g["exe_name"] as? String ?? "")")
+                                    .font(.system(size: 12)).foregroundColor(GvTheme.muted)
+                            }
+                            Divider().background(GvTheme.line)
+                        }
                     }
                 }
             }
@@ -541,6 +631,21 @@ struct ContentView: View {
                             Button("Delete") {
                                 Task { _ = await engine.postAction("/api/agent/rules/\(rid)/delete", body: [:]) }
                             }.buttonStyle(GvButtonStyle())
+                        }
+                        Divider().background(GvTheme.line)
+                    }
+                }
+            }
+            GvCard {
+                let logins = engine.overview["logins"] as? [[String: Any]] ?? []
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Login History (\(logins.count))").font(.headline).foregroundColor(.white)
+                    ForEach(Array(logins.enumerated()), id: \.offset) { _, lg in
+                        HStack {
+                            Text(lg["logged_in_at"] as? String ?? "").foregroundColor(.white)
+                            Spacer()
+                            Text("\(lg["rig_name"] as? String ?? "") • \((lg["is_active"] as? Bool) == true ? "Active" : "Ended")")
+                                .font(.system(size: 12)).foregroundColor(GvTheme.muted)
                         }
                         Divider().background(GvTheme.line)
                     }
