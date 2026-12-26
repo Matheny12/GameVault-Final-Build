@@ -795,9 +795,11 @@ public sealed class MainWindow : Window
         int i = _trAdmin.SelectedIndex;
         if (i < 0 || i >= _admin.Count) return;
         var u = _admin[i];
-        if (u["user_id"]?.GetValue<int>() == 1 || (u["name"]?.ToString() ?? "").Equals("Tyler Matheny", StringComparison.OrdinalIgnoreCase))
+        int uid = u["user_id"]?.GetValue<int>() ?? 0;
+        string nm = u["name"]?.ToString() ?? "";
+        if (uid == 1 || uid == 2 || nm.Equals("Tyler Matheny", StringComparison.OrdinalIgnoreCase) || nm.Equals("Tejas Jillella", StringComparison.OrdinalIgnoreCase))
         {
-            _ = Ui.ShowMsg(this, "GameVault Admin", "Tyler Matheny is the protected owner account — Admin and Founder's Pass cannot be removed.");
+            _ = Ui.ShowMsg(this, "GameVault Admin", $"{nm} is a protected owner account — Admin and Founder's Pass cannot be removed.");
             return;
         }
         ApiAction("POST", $"/api/agent/admin/user/{u["user_id"]}/entitlement", new JsonObject { ["field"] = field });

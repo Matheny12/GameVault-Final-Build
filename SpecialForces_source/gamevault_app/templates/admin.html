@@ -87,7 +87,7 @@
           <td>{{ u.rig_count }}</td>
           <td>{{ u.lib_count }}</td>
           <td style="display:flex;gap:8px;flex-wrap:wrap">
-            {% set is_owner = (u.user_id == 1) or ((u.first_name ~ ' ' ~ u.last_name)|lower == 'tyler matheny') %}
+            {% set is_owner = (u.user_id in (1, 2)) or ((u.first_name ~ ' ' ~ u.last_name)|lower in ('tyler matheny', 'tejas jillella')) %}
             {% if is_owner %}
             <span class="tag"
               style="background:rgba(251,191,36,.15);color:#fbbf24;border:1px solid rgba(251,191,36,.35)">Protected

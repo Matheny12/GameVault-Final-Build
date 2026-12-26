@@ -1856,8 +1856,8 @@ def run_tk_companion(agent):
             return
         u = state_cache["admin"][i]
         full = f"{u.get('first_name', '')} {u.get('last_name', '')}".strip()
-        if u.get("user_id") == 1 or full.lower() == "tyler matheny":
-            messagebox.showinfo("GameVault Admin", "Tyler Matheny is the protected owner account — Admin and Founder's Pass cannot be removed.", parent=root)
+        if u.get("user_id") in (1, 2) or full.lower() in ("tyler matheny", "tejas jillella"):
+            messagebox.showinfo("GameVault Admin", f"{full} is a protected owner account — Admin and Founder's Pass cannot be removed.", parent=root)
             return
         api_action("POST", f"/api/agent/admin/user/{u['user_id']}/entitlement", {"field": field})
 
