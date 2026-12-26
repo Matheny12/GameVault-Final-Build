@@ -96,8 +96,8 @@ def build_macos_app_zip(server_url: str, agent_key: str = "", user_name: str = "
   <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
   <key>CFBundleName</key><string>GameVault Companion</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>2.0.0</string>
-  <key>CFBundleVersion</key><string>2.0.0</string>
+  <key>CFBundleShortVersionString</key><string>2.1.0</string>
+  <key>CFBundleVersion</key><string>2.1.0</string>
   <key>LSMinimumSystemVersion</key><string>11.0</string>
   <key>NSHighResolutionCapable</key><true/>
 </dict></plist>
@@ -112,7 +112,7 @@ mkdir -p "$APP_SUP"
 if [ -f "$RES/preconfig.json" ] && [ ! -f "$APP_SUP/config.json" ]; then
   cp "$RES/preconfig.json" "$APP_SUP/config.json"
 fi
-if [ ! -f "$APP_SUP/desktop_companion.py" ]; then
+if [ ! -f "$APP_SUP/desktop_companion.py" ] || ! cmp -s "$RES/desktop_companion.py" "$APP_SUP/desktop_companion.py"; then
   cp "$RES/desktop_companion.py" "$APP_SUP/desktop_companion.py"
   chmod +x "$APP_SUP/desktop_companion.py"
 fi

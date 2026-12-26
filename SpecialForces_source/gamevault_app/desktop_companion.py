@@ -1143,9 +1143,63 @@ def run_tk_companion(agent):
 
     cbo_rig.bind("<<ComboboxSelected>>", on_rig_change)
 
+    def dark_btn(parent, text, cmd, primary=False, padx=10, pady=5):
+        bg_c = ACCENT if primary else CARD2
+        bd_c = ACCENT if primary else "#2a3150"
+        lbl = tk.Label(
+            parent, text=text, bg=bg_c, fg="#ffffff",
+            font=("Segoe UI", 9, "bold"), padx=padx, pady=pady, cursor="hand2",
+            highlightbackground=bd_c, highlightthickness=1,
+        )
+        lbl.bind("<Button-1>", lambda _e: cmd())
+        lbl.bind("<Enter>", lambda _e: lbl.config(bg="#6f8cff" if primary else "#263159"))
+        lbl.bind("<Leave>", lambda _e: lbl.config(bg=bg_c))
+        return lbl
+
+    def make_tab_switcher(parent):
+        bar = tk.Frame(parent, bg=CARD2, padx=6, pady=4)
+        bar.pack(fill="x")
+        host = tk.Frame(parent, bg=BG)
+        host.pack(fill="both", expand=True)
+        pages = []
+        active = [None]
+
+        def select(name):
+            for nm, fr, btn in pages:
+                if nm == name:
+                    fr.pack(fill="both", expand=True)
+                    btn.config(bg=ACCENT, fg="#ffffff")
+                    active[0] = nm
+                else:
+                    fr.pack_forget()
+                    btn.config(bg=CARD2, fg=MUTED)
+
+        def add(fr, name):
+            for nm, _, _ in pages:
+                if nm == name:
+                    return
+            btn = tk.Label(bar, text=name, bg=CARD2, fg=MUTED, font=("Segoe UI", 9, "bold"),
+                           padx=12, pady=6, cursor="hand2")
+            btn.pack(side="left", padx=(0, 4))
+            btn.bind("<Button-1>", lambda _e, n=name: select(n))
+            pages.append((name, fr, btn))
+            if active[0] is None:
+                select(name)
+
+        def remove(name):
+            for i, (nm, fr, btn) in enumerate(pages):
+                if nm == name:
+                    fr.pack_forget()
+                    btn.destroy()
+                    pages.pop(i)
+                    if active[0] == name and pages:
+                        select(pages[0][0])
+                    break
+
+        return host, add, remove, select
+
     def mk_btn(text, cmd, primary=False):
-        return tk.Button(r2, text=text, command=cmd, bg=ACCENT if primary else CARD2, fg="#ffffff",
-                         relief="flat", padx=10, pady=4, cursor="hand2", font=("Segoe UI", 9, "bold"))
+        return dark_btn(r2, text, cmd, primary=primary, padx=10, pady=4)
 
     mk_btn("Scan Games", lambda: agent.cmd_q.put(("scan", None))).pack(side="left", padx=4)
     mk_btn("Sync Now", lambda: agent.cmd_q.put(("refresh", None))).pack(side="left", padx=4)
@@ -1179,8 +1233,9 @@ def run_tk_companion(agent):
     mk_btn("Check Updates", on_check_updates).pack(side="left", padx=4)
     mk_btn("Switch Account", on_switch_account).pack(side="left", padx=4)
 
-    nb = ttk.Notebook(root)
-    nb.pack(fill="both", expand=True, padx=10, pady=10)
+    nb_wrap = tk.Frame(root, bg=BG, padx=10, pady=10)
+    nb_wrap.pack(fill="both", expand=True)
+    nb_host, nb_add, nb_remove, nb_select = make_tab_switcher(nb_wrap)
 
     def api_action(method, path, body=None, ok_msg=None):
         res = agent.api.request(method, path, body or {})
@@ -1222,8 +1277,8 @@ def run_tk_companion(agent):
 
         bf = tk.Frame(dlg, bg=BG, pady=12)
         bf.pack(fill="x", padx=16)
-        tk.Button(bf, text="Save", command=submit, bg=ACCENT, fg="#ffffff", relief="flat", padx=14, pady=5, font=("Segoe UI", 9, "bold")).pack(side="right")
-        tk.Button(bf, text="Cancel", command=dlg.destroy, bg=CARD2, fg="#ffffff", relief="flat", padx=12, pady=5).pack(side="right", padx=(0, 8))
+        dark_btn(bf, "Save", submit, primary=True, padx=14, pady=5).pack(side="right")
+        dark_btn(bf, "Cancel", dlg.destroy, padx=12, pady=5).pack(side="right", padx=(0, 8))
 
     def make_tree(parent, cols):
         tr = ttk.Treeview(parent, columns=cols, show="headings")
@@ -1266,8 +1321,8 @@ def run_tk_companion(agent):
     }
 
     # 1. Dashboard Tab
-    t_dash = tk.Frame(nb, bg=BG, padx=10, pady=10)
-    nb.add(t_dash, text="Dashboard")
+    t_dash = tk.Frame(nb_host, bg=BG, padx=10, pady=10)
+    nb_add(t_dash, "Dashboard")
     dash_kpis = tk.Frame(t_dash, bg=BG)
     dash_kpis.pack(fill="x")
     dash_vals = {}
@@ -1292,8 +1347,9 @@ def run_tk_companion(agent):
     tr_dash_top = make_tree(dg_right, ("Title", "Status", "Hours", "Done"))
 
     # 2. Live Monitor Tab
-    t_live = tk.Frame(nb, bg=BG, padx=10, pady=10)
-    nb.add(t_live, text="Live Monitor")
+    t_live = tk.Frame(nb_host, bg=BG, padx=10, pady=10)
+    nb_add(t_live, "Live Monitor")
+    nb_select("Live Monitor")
     live_card = tk.Frame(t_live, bg=CARD, padx=14, pady=12)
     live_card.pack(fill="x")
     lbl_banner = tk.Label(live_card, text="Standby", bg=CARD, fg=GREEN, font=("Segoe UI", 10, "bold"), anchor="w")
@@ -1327,8 +1383,8 @@ def run_tk_companion(agent):
     tr_devices = make_tree(od_card, ("Device", "Status", "Playing Game", "Live FPS", "CPU / GPU"))
 
     # 3. Library & Games Tab
-    t_lib = tk.Frame(nb, bg=BG, padx=8, pady=8)
-    nb.add(t_lib, text="Library & Games")
+    t_lib = tk.Frame(nb_host, bg=BG, padx=8, pady=8)
+    nb_add(t_lib, "Library & Games")
     lib_bar = tk.Frame(t_lib, bg=CARD, padx=8, pady=6)
     lib_bar.pack(fill="x", pady=(0, 6))
     lib_q = tk.StringVar()
@@ -1394,10 +1450,10 @@ def run_tk_companion(agent):
         tr_d = make_tree(dlg, ("#", "Started", "Min", "FPS", "CPU%", "GPU%", "VRAM", "Preset", "Rig"))
         fill_tree(tr_d, [(s.get("session_num"), s.get("start_time"), s.get("minutes"), f"{float(s.get('avg_fps') or 0):.1f}", f"{float(s.get('avg_cpu') or 0):.0f}%", f"{float(s.get('avg_gpu') or 0):.0f}%", s.get("peak_vram"), s.get("graphics_preset"), s.get("rig_name")) for s in (res.get("sessions") or [])])
 
-    tk.Button(lib_bar, text="+ Add to Library", command=on_add_lib, bg=ACCENT, fg="#ffffff", relief="flat", padx=10, pady=4, font=("Segoe UI", 9, "bold")).pack(side="left", padx=4)
-    tk.Button(lib_bar, text="Edit Status/Rating", command=on_edit_lib, bg=CARD2, fg="#ffffff", relief="flat", padx=10, pady=4).pack(side="left", padx=4)
-    tk.Button(lib_bar, text="Details", command=on_detail_lib, bg=CARD2, fg="#ffffff", relief="flat", padx=10, pady=4).pack(side="left", padx=4)
-    tk.Button(lib_bar, text="Remove", command=on_del_lib, bg=CARD2, fg="#ffffff", relief="flat", padx=10, pady=4).pack(side="left", padx=4)
+    dark_btn(lib_bar, "+ Add to Library", on_add_lib, primary=True, padx=10, pady=4).pack(side="left", padx=4)
+    dark_btn(lib_bar, "Edit Status/Rating", on_edit_lib, padx=10, pady=4).pack(side="left", padx=4)
+    dark_btn(lib_bar, "Details", on_detail_lib, padx=10, pady=4).pack(side="left", padx=4)
+    dark_btn(lib_bar, "Remove", on_del_lib, padx=10, pady=4).pack(side="left", padx=4)
 
     lib_split = tk.PanedWindow(t_lib, orient="vertical", bg=BG, sashwidth=6)
     lib_split.pack(fill="both", expand=True)
@@ -1411,8 +1467,8 @@ def run_tk_companion(agent):
     lib_split.add(lib_bot)
 
     # 4. Sessions & Perf Tab
-    t_sess = tk.Frame(nb, bg=BG, padx=8, pady=8)
-    nb.add(t_sess, text="Sessions & Perf")
+    t_sess = tk.Frame(nb_host, bg=BG, padx=8, pady=8)
+    nb_add(t_sess, "Sessions & Perf")
     sess_bar = tk.Frame(t_sess, bg=CARD, padx=8, pady=6)
     sess_bar.pack(fill="x", pady=(0, 6))
 
@@ -1449,8 +1505,8 @@ def run_tk_companion(agent):
         s = state_cache["sess"][i]
         api_action("POST", f"/api/agent/sessions/{s['entry_id']}/{s['session_num']}/delete", {})
 
-    tk.Button(sess_bar, text="+ Log Manual Session", command=on_add_sess, bg=ACCENT, fg="#ffffff", relief="flat", padx=10, pady=4, font=("Segoe UI", 9, "bold")).pack(side="left", padx=4)
-    tk.Button(sess_bar, text="Delete Selected Session", command=on_del_sess, bg=CARD2, fg="#ffffff", relief="flat", padx=10, pady=4).pack(side="left", padx=4)
+    dark_btn(sess_bar, "+ Log Manual Session", on_add_sess, primary=True, padx=10, pady=4).pack(side="left", padx=4)
+    dark_btn(sess_bar, "Delete Selected Session", on_del_sess, padx=10, pady=4).pack(side="left", padx=4)
     sess_split = tk.PanedWindow(t_sess, orient="vertical", bg=BG, sashwidth=6)
     sess_split.pack(fill="both", expand=True)
     s_top = tk.Frame(sess_split, bg=CARD, padx=8, pady=6)
@@ -1463,8 +1519,8 @@ def run_tk_companion(agent):
     sess_split.add(s_bot)
 
     # 5. Player Stats Tab
-    t_stats = tk.Frame(nb, bg=BG, padx=8, pady=8)
-    nb.add(t_stats, text="Player Stats")
+    t_stats = tk.Frame(nb_host, bg=BG, padx=8, pady=8)
+    nb_add(t_stats, "Player Stats")
     st_bar = tk.Frame(t_stats, bg=CARD, padx=8, pady=6)
     st_bar.pack(fill="x", pady=(0, 6))
 
@@ -1511,11 +1567,11 @@ def run_tk_companion(agent):
         if i >= 0 and i < len(state_cache["watchers"]):
             api_action("POST", f"/api/agent/stats/watcher/{state_cache['watchers'][i]['watcher_id']}/delete", {})
 
-    tk.Button(st_bar, text="+ Add Stat", command=on_add_stat, bg=ACCENT, fg="#ffffff", relief="flat", padx=10, pady=4, font=("Segoe UI", 9, "bold")).pack(side="left", padx=4)
-    tk.Button(st_bar, text="Online Lookup", command=on_lookup_stat, bg=CARD2, fg="#ffffff", relief="flat", padx=10, pady=4).pack(side="left", padx=4)
-    tk.Button(st_bar, text="Delete Stat", command=on_del_stat, bg=CARD2, fg="#ffffff", relief="flat", padx=10, pady=4).pack(side="left", padx=4)
-    tk.Button(st_bar, text="+ Add Watcher", command=on_add_watcher, bg=CARD2, fg="#ffffff", relief="flat", padx=10, pady=4).pack(side="left", padx=4)
-    tk.Button(st_bar, text="Delete Watcher", command=on_del_watcher, bg=CARD2, fg="#ffffff", relief="flat", padx=10, pady=4).pack(side="left", padx=4)
+    dark_btn(st_bar, "+ Add Stat", on_add_stat, primary=True, padx=10, pady=4).pack(side="left", padx=4)
+    dark_btn(st_bar, "Online Lookup", on_lookup_stat, padx=10, pady=4).pack(side="left", padx=4)
+    dark_btn(st_bar, "Delete Stat", on_del_stat, padx=10, pady=4).pack(side="left", padx=4)
+    dark_btn(st_bar, "+ Add Watcher", on_add_watcher, padx=10, pady=4).pack(side="left", padx=4)
+    dark_btn(st_bar, "Delete Watcher", on_del_watcher, padx=10, pady=4).pack(side="left", padx=4)
 
     st_split = tk.PanedWindow(t_stats, orient="vertical", bg=BG, sashwidth=6)
     st_split.pack(fill="both", expand=True)
@@ -1528,8 +1584,8 @@ def run_tk_companion(agent):
     st_split.add(st_bot)
 
     # 6. Catalog Tab
-    t_cat = tk.Frame(nb, bg=BG, padx=8, pady=8)
-    nb.add(t_cat, text="Catalog")
+    t_cat = tk.Frame(nb_host, bg=BG, padx=8, pady=8)
+    nb_add(t_cat, "Catalog")
     cat_bar = tk.Frame(t_cat, bg=CARD, padx=8, pady=6)
     cat_bar.pack(fill="x", pady=(0, 6))
     cat_sec = tk.StringVar(value="Games")
@@ -1575,13 +1631,13 @@ def run_tk_companion(agent):
             pk = "dev_id" if sec == "Developers" else ("genre_id" if sec == "Genres" else "platform_id")
             api_action("POST", f"/api/agent/catalog/{sec.lower()}/{item[pk]}/delete", {})
 
-    tk.Button(cat_bar, text="+ Add Item", command=on_add_cat, bg=ACCENT, fg="#ffffff", relief="flat", padx=10, pady=4, font=("Segoe UI", 9, "bold")).pack(side="left", padx=4)
-    tk.Button(cat_bar, text="Delete Selected", command=on_del_cat, bg=CARD2, fg="#ffffff", relief="flat", padx=10, pady=4).pack(side="left", padx=4)
+    dark_btn(cat_bar, "+ Add Item", on_add_cat, primary=True, padx=10, pady=4).pack(side="left", padx=4)
+    dark_btn(cat_bar, "Delete Selected", on_del_cat, padx=10, pady=4).pack(side="left", padx=4)
     tr_cat = make_tree(t_cat, ("Title", "Detail", "Extra", "Count"))
 
     # 7. Friends & Peers Tab
-    t_friends = tk.Frame(nb, bg=BG, padx=8, pady=8)
-    nb.add(t_friends, text="Friends & Peers")
+    t_friends = tk.Frame(nb_host, bg=BG, padx=8, pady=8)
+    nb_add(t_friends, "Friends & Peers")
     fr_bar = tk.Frame(t_friends, bg=CARD, padx=8, pady=6)
     fr_bar.pack(fill="x", pady=(0, 6))
     fr_q = tk.StringVar()
@@ -1615,8 +1671,8 @@ def run_tk_companion(agent):
                 if api_action("POST", "/api/agent/friends/add", {"friend_user_id": found[idx]["user_id"]}, "Added friend!"):
                     dlg.destroy()
 
-        tk.Button(top, text="Search", command=run_s, bg=ACCENT, fg="#ffffff", relief="flat", padx=10, pady=4).pack(side="left", padx=4)
-        tk.Button(top, text="+ Add Friend", command=add_sel, bg=CARD2, fg="#ffffff", relief="flat", padx=10, pady=4).pack(side="left", padx=4)
+        dark_btn(top, "Search", run_s, primary=True, padx=10, pady=4).pack(side="left", padx=4)
+        dark_btn(top, "+ Add Friend", add_sel, padx=10, pady=4).pack(side="left", padx=4)
         run_s()
 
     def on_add_friend():
@@ -1666,12 +1722,12 @@ def run_tk_companion(agent):
         if i >= 0 and i < len(state_cache["peers"]):
             api_action("POST", f"/api/agent/friends/peer/{state_cache['peers'][i]['peer_id']}/delete", {})
 
-    tk.Button(fr_bar, text="Search Accounts", command=on_search_accounts, bg=ACCENT, fg="#ffffff", relief="flat", padx=10, pady=4, font=("Segoe UI", 9, "bold")).pack(side="left", padx=4)
-    tk.Button(fr_bar, text="+ Add Friend", command=on_add_friend, bg=CARD2, fg="#ffffff", relief="flat", padx=10, pady=4).pack(side="left", padx=4)
-    tk.Button(fr_bar, text="View / Accept", command=on_view_accept_friend, bg=CARD2, fg="#ffffff", relief="flat", padx=10, pady=4).pack(side="left", padx=4)
-    tk.Button(fr_bar, text="Remove Friend", command=on_rm_friend, bg=CARD2, fg="#ffffff", relief="flat", padx=10, pady=4).pack(side="left", padx=4)
-    tk.Button(fr_bar, text="+ Tag Teammate", command=on_tag_peer, bg=CARD2, fg="#ffffff", relief="flat", padx=10, pady=4).pack(side="left", padx=4)
-    tk.Button(fr_bar, text="Remove Peer", command=on_rm_peer, bg=CARD2, fg="#ffffff", relief="flat", padx=10, pady=4).pack(side="left", padx=4)
+    dark_btn(fr_bar, "Search Accounts", on_search_accounts, primary=True, padx=10, pady=4).pack(side="left", padx=4)
+    dark_btn(fr_bar, "+ Add Friend", on_add_friend, padx=10, pady=4).pack(side="left", padx=4)
+    dark_btn(fr_bar, "View / Accept", on_view_accept_friend, padx=10, pady=4).pack(side="left", padx=4)
+    dark_btn(fr_bar, "Remove Friend", on_rm_friend, padx=10, pady=4).pack(side="left", padx=4)
+    dark_btn(fr_bar, "+ Tag Teammate", on_tag_peer, padx=10, pady=4).pack(side="left", padx=4)
+    dark_btn(fr_bar, "Remove Peer", on_rm_peer, padx=10, pady=4).pack(side="left", padx=4)
 
     fr_split = tk.PanedWindow(t_friends, orient="vertical", bg=BG, sashwidth=6)
     fr_split.pack(fill="both", expand=True)
@@ -1684,8 +1740,8 @@ def run_tk_companion(agent):
     fr_split.add(fr_bot)
 
     # 8. Account & PCs Tab
-    t_rigs = tk.Frame(nb, bg=BG, padx=8, pady=8)
-    nb.add(t_rigs, text="Account & PCs")
+    t_rigs = tk.Frame(nb_host, bg=BG, padx=8, pady=8)
+    nb_add(t_rigs, "Account & PCs")
     acct_card = tk.Frame(t_rigs, bg=CARD, padx=12, pady=10)
     acct_card.pack(fill="x", pady=(0, 8))
     lbl_acct = tk.Label(acct_card, text="", bg=CARD, fg=TEXT, font=("Segoe UI", 9), justify="left", anchor="w")
@@ -1755,40 +1811,39 @@ def run_tk_companion(agent):
         if i >= 0 and i < len(state_cache["rules"]):
             api_action("POST", f"/api/agent/rules/{state_cache['rules'][i]['id']}/delete", {})
 
-    btn_buy_founder = tk.Button(acct_card, text="Buy Founder's Pass", command=on_buy_founder, bg=ACCENT, fg="#ffffff", relief="flat", padx=12, pady=5, font=("Segoe UI", 9, "bold"))
+    btn_buy_founder = dark_btn(acct_card, "Buy Founder's Pass", on_buy_founder, primary=True, padx=12, pady=5)
     btn_buy_founder.pack(side="right", padx=4)
-    tk.Button(acct_card, text="Edit Profile", command=on_edit_profile, bg=CARD2, fg="#ffffff", relief="flat", padx=10, pady=5).pack(side="right", padx=4)
-    tk.Button(acct_card, text="Change Password", command=on_change_pw, bg=CARD2, fg="#ffffff", relief="flat", padx=10, pady=5).pack(side="right", padx=4)
+    dark_btn(acct_card, "Edit Profile", on_edit_profile, padx=10, pady=5).pack(side="right", padx=4)
+    dark_btn(acct_card, "Change Password", on_change_pw, padx=10, pady=5).pack(side="right", padx=4)
 
-    sub_acct = ttk.Notebook(t_rigs)
-    sub_acct.pack(fill="both", expand=True)
-    sa_rigs = tk.Frame(sub_acct, bg=BG, padx=6, pady=6)
-    sub_acct.add(sa_rigs, text="Hardware Rigs")
+    sub_host, sub_add, _, _ = make_tab_switcher(t_rigs)
+    sa_rigs = tk.Frame(sub_host, bg=BG, padx=6, pady=6)
+    sub_add(sa_rigs, "Hardware Rigs")
     rb = tk.Frame(sa_rigs, bg=CARD, padx=6, pady=4); rb.pack(fill="x")
-    tk.Button(rb, text="+ Add Rig", command=on_add_rig, bg=ACCENT, fg="#ffffff", relief="flat", padx=8, pady=3).pack(side="left", padx=3)
-    tk.Button(rb, text="Delete Rig", command=on_del_rig, bg=CARD2, fg="#ffffff", relief="flat", padx=8, pady=3).pack(side="left", padx=3)
+    dark_btn(rb, "+ Add Rig", on_add_rig, primary=True, padx=8, pady=3).pack(side="left", padx=3)
+    dark_btn(rb, "Delete Rig", on_del_rig, padx=8, pady=3).pack(side="left", padx=3)
     tr_rigs = make_tree(sa_rigs, ("PC / Rig Name", "CPU", "GPU", "RAM", "Resolutions", "Sessions", "Status"))
 
-    sa_ids = tk.Frame(sub_acct, bg=BG, padx=6, pady=6)
-    sub_acct.add(sa_ids, text="Player Identities")
+    sa_ids = tk.Frame(sub_host, bg=BG, padx=6, pady=6)
+    sub_add(sa_ids, "Player Identities")
     ib = tk.Frame(sa_ids, bg=CARD, padx=6, pady=4); ib.pack(fill="x")
-    tk.Button(ib, text="+ Link Handle", command=on_add_id, bg=ACCENT, fg="#ffffff", relief="flat", padx=8, pady=3).pack(side="left", padx=3)
-    tk.Button(ib, text="Remove Handle", command=on_del_id, bg=CARD2, fg="#ffffff", relief="flat", padx=8, pady=3).pack(side="left", padx=3)
+    dark_btn(ib, "+ Link Handle", on_add_id, primary=True, padx=8, pady=3).pack(side="left", padx=3)
+    dark_btn(ib, "Remove Handle", on_del_id, padx=8, pady=3).pack(side="left", padx=3)
     tr_ids = make_tree(sa_ids, ("Platform", "Player Name", "External ID", "Source"))
 
-    sa_rules = tk.Frame(sub_acct, bg=BG, padx=6, pady=6)
-    sub_acct.add(sa_rules, text="Custom Rules")
+    sa_rules = tk.Frame(sub_host, bg=BG, padx=6, pady=6)
+    sub_add(sa_rules, "Custom Rules")
     rub = tk.Frame(sa_rules, bg=CARD, padx=6, pady=4); rub.pack(fill="x")
-    tk.Button(rub, text="+ Add Rule", command=on_add_rule, bg=ACCENT, fg="#ffffff", relief="flat", padx=8, pady=3).pack(side="left", padx=3)
-    tk.Button(rub, text="Delete Rule", command=on_del_rule, bg=CARD2, fg="#ffffff", relief="flat", padx=8, pady=3).pack(side="left", padx=3)
+    dark_btn(rub, "+ Add Rule", on_add_rule, primary=True, padx=8, pady=3).pack(side="left", padx=3)
+    dark_btn(rub, "Delete Rule", on_del_rule, padx=8, pady=3).pack(side="left", padx=3)
     tr_rules = make_tree(sa_rules, ("Executable", "Window Match", "Title", "Developer", "Genre", "Preset"))
 
-    sa_logins = tk.Frame(sub_acct, bg=BG, padx=6, pady=6)
-    sub_acct.add(sa_logins, text="Login History")
+    sa_logins = tk.Frame(sub_host, bg=BG, padx=6, pady=6)
+    sub_add(sa_logins, "Login History")
     tr_logins = make_tree(sa_logins, ("Timestamp", "PC / Rig", "Active"))
 
     # 9. Admin Tab (shown dynamically when is_admin)
-    t_admin = tk.Frame(nb, bg=BG, padx=8, pady=8)
+    t_admin = tk.Frame(nb_host, bg=BG, padx=8, pady=8)
     adm_bar = tk.Frame(t_admin, bg=CARD, padx=8, pady=6)
     adm_bar.pack(fill="x", pady=(0, 6))
     adm_q = tk.StringVar()
@@ -1813,8 +1868,7 @@ def run_tk_companion(agent):
         dlg.resizable(False, False)
         dlg.transient(root)
         dlg.grab_set()
-        dnb = ttk.Notebook(dlg)
-        dnb.pack(fill="both", expand=True, padx=12, pady=12)
+        dhost, dadd, _, _ = make_tab_switcher(dlg)
 
         def build_screen(tab, fields, method_type):
             vars_map = {}
@@ -1830,10 +1884,10 @@ def run_tk_companion(agent):
                 if api_action("POST", "/api/agent/admin/bank/connect", payload, "Payout method connected!"):
                     dlg.destroy()
 
-            tk.Button(tab, text=f"Connect {'Bank Account' if method_type == 'bank_account' else 'Debit Card'}", command=submit, bg=ACCENT, fg="#ffffff", relief="flat", padx=12, pady=5, font=("Segoe UI", 9, "bold")).pack(pady=12)
+            dark_btn(tab, f"Connect {'Bank Account' if method_type == 'bank_account' else 'Debit Card'}", submit, primary=True, padx=12, pady=5).pack(pady=12)
 
-        tb_bank = tk.Frame(dnb, bg=BG)
-        dnb.add(tb_bank, text="Bank Account")
+        tb_bank = tk.Frame(dhost, bg=BG, padx=8, pady=8)
+        dadd(tb_bank, "Bank Account")
         build_screen(tb_bank, [
             ("account_holder", "Account Holder Name", "Tyler Matheny", False),
             ("institution_name", "Bank Name", "", False),
@@ -1841,8 +1895,8 @@ def run_tk_companion(agent):
             ("account_or_card_number", "Checking Account Number", "", True),
         ], "bank_account")
 
-        tb_debit = tk.Frame(dnb, bg=BG)
-        dnb.add(tb_debit, text="Debit Card")
+        tb_debit = tk.Frame(dhost, bg=BG, padx=8, pady=8)
+        dadd(tb_debit, "Debit Card")
         build_screen(tb_debit, [
             ("account_holder", "Card Holder Name", "Tyler Matheny", False),
             ("institution_name", "Card / Bank Name", "", False),
@@ -1855,10 +1909,10 @@ def run_tk_companion(agent):
         if messagebox.askyesno("Confirm Payout", "Pull your available 50% share to your connected Bank Account or Debit Card?", parent=root):
             api_action("POST", "/api/agent/admin/payout", {}, "Your 50% share payout was submitted!")
 
-    tk.Button(adm_bar, text="Give / Revoke Founder Pass", command=lambda: on_adm_toggle("has_founder_pass"), bg=ACCENT, fg="#ffffff", relief="flat", padx=10, pady=4, font=("Segoe UI", 9, "bold")).pack(side="left", padx=4)
-    tk.Button(adm_bar, text="Make / Revoke Admin", command=lambda: on_adm_toggle("is_admin"), bg=CARD2, fg="#ffffff", relief="flat", padx=10, pady=4).pack(side="left", padx=4)
-    tk.Button(adm_bar, text="Connect Bank / Debit", command=on_adm_bank, bg=CARD2, fg="#ffffff", relief="flat", padx=10, pady=4).pack(side="left", padx=4)
-    tk.Button(adm_bar, text="Pull My 50% Share", command=on_adm_payout, bg=ACCENT, fg="#ffffff", relief="flat", padx=10, pady=4, font=("Segoe UI", 9, "bold")).pack(side="left", padx=4)
+    dark_btn(adm_bar, "Give / Revoke Founder Pass", lambda: on_adm_toggle("has_founder_pass"), primary=True, padx=10, pady=4).pack(side="left", padx=4)
+    dark_btn(adm_bar, "Make / Revoke Admin", lambda: on_adm_toggle("is_admin"), padx=10, pady=4).pack(side="left", padx=4)
+    dark_btn(adm_bar, "Connect Bank / Debit", on_adm_bank, padx=10, pady=4).pack(side="left", padx=4)
+    dark_btn(adm_bar, "Pull My 50% Share", on_adm_payout, primary=True, padx=10, pady=4).pack(side="left", padx=4)
     lbl_adm_bill = tk.Label(t_admin, text="", bg=CARD, fg=TEXT, font=("Segoe UI", 9, "bold"), anchor="w", padx=10, pady=6)
     lbl_adm_bill.pack(fill="x", pady=(0, 6))
     tr_admin = make_tree(t_admin, ("ID", "User", "Email", "Plan", "Admin", "Founder Pass", "Rigs", "Games"))
@@ -2068,10 +2122,10 @@ def run_tk_companion(agent):
             fill_tree(tr_logins, [(lg.get("logged_in_at"), lg.get("rig_name") or "", "Active" if lg.get("is_active") else "Ended") for lg in (ov.get("logins") or [])])
 
             if is_adm and not admin_tab_added[0]:
-                nb.add(t_admin, text="Admin")
+                nb_add(t_admin, "Admin")
                 admin_tab_added[0] = True
             elif not is_adm and admin_tab_added[0]:
-                nb.forget(t_admin)
+                nb_remove("Admin")
                 admin_tab_added[0] = False
 
             if is_adm:
