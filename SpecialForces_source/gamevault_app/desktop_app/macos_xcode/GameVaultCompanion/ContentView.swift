@@ -313,7 +313,7 @@ struct ContentView: View {
                 TextField("Filter library...", text: $libSearch).textFieldStyle(.roundedBorder).frame(width: 200)
                 Picker("Status", selection: $libStatus) {
                     ForEach(["All", "Playing", "Backlog", "Completed", "Dropped"], id: \.self) { Text($0) }
-                }.frame(width: 140)
+                }.frame(width: 170)
                 Button("+ Add to Library") { activeSheet = .addLibrary }.buttonStyle(GvButtonStyle(primary: true))
                 Spacer()
             }
@@ -458,9 +458,14 @@ struct ContentView: View {
 
         return VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Picker("Section", selection: $catSection) {
+                Text("Section:")
+                    .font(.system(size: 12, weight: .bold))
+                    .foregroundColor(GvTheme.muted)
+                    .lineLimit(1)
+                    .fixedSize()
+                Picker("", selection: $catSection) {
                     ForEach(["Games", "Developers", "Genres", "Platforms"], id: \.self) { Text($0) }
-                }.pickerStyle(.segmented).frame(width: 340)
+                }.pickerStyle(.segmented).labelsHidden().frame(width: 360)
                 TextField("Search...", text: $catSearch).textFieldStyle(.roundedBorder).frame(width: 180)
                 Button("+ Add \(catSection.dropLast())") { activeSheet = .addCatalog(catSection) }.buttonStyle(GvButtonStyle(primary: true))
                 Spacer()
@@ -921,7 +926,7 @@ struct ConnectPayoutMethodSheet: View {
             Picker("Method", selection: $method) {
                 Text("Bank Account").tag("bank_account")
                 Text("Debit Card").tag("debit_card")
-            }.pickerStyle(.segmented)
+            }.pickerStyle(.segmented).labelsHidden()
 
             Text(method == "bank_account" ? "Account Holder Name" : "Card Holder Name").font(.caption).foregroundColor(GvTheme.muted)
             TextField("Holder Name", text: $holder).textFieldStyle(.roundedBorder)
