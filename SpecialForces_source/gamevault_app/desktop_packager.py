@@ -12,6 +12,9 @@ ROOT_DIR = os.path.dirname(os.path.abspath(__file__))
 ASSETS_DIR = os.path.join(ROOT_DIR, "desktop_app", "assets")
 STATIC_DIR = os.path.join(ROOT_DIR, "static")
 WIN_TEMPLATE_EXE = os.path.join(STATIC_DIR, "downloads", "GameVaultCompanion.exe")
+LINUX_X64_BIN = os.path.join(STATIC_DIR, "downloads", "GameVaultCompanion-linux-x64")
+OSX_ARM64_BIN = os.path.join(STATIC_DIR, "downloads", "GameVaultCompanion-osx-arm64")
+OSX_X64_BIN = os.path.join(STATIC_DIR, "downloads", "GameVaultCompanion-osx-x64")
 LINUX_LAUNCHER_BIN = os.path.join(ASSETS_DIR, "gamevault-launcher-linux-x86_64")
 ICNS_PATH = os.path.join(ASSETS_DIR, "AppIcon.icns")
 PNG_PATH = os.path.join(ASSETS_DIR, "gamevault.png")
@@ -81,11 +84,10 @@ function run(argv) {
 
 
 def build_macos_app_zip(server_url: str, agent_key: str = "", user_name: str = "Player") -> bytes:
-    """Build a double-clickable GameVault Companion.app zipped bundle for macOS."""
-    safe_url = (server_url or "https://gamevault-tyler-tejas.vercel.app").strip().rstrip("/")
-    target_companion = f"{safe_url}/companion"
+    """Build a double-clickable native GameVault Companion.app zipped bundle for macOS (Apple Silicon & Intel)."""
+    safe_url = (server_url or "https://gamevault-tyler.vercel.app").strip().rstrip("/")
 
-    info_plist = f"""<?xml version="1.0" encoding="UTF-8"?>
+    info_plist = """<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
   <key>CFBundleDevelopmentRegion</key><string>en</string>
@@ -96,54 +98,33 @@ def build_macos_app_zip(server_url: str, agent_key: str = "", user_name: str = "
   <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
   <key>CFBundleName</key><string>GameVault Companion</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>2.1.0</string>
-  <key>CFBundleVersion</key><string>2.1.0</string>
+  <key>CFBundleShortVersionString</key><string>2.2.0</string>
+  <key>CFBundleVersion</key><string>2.2.0</string>
   <key>LSMinimumSystemVersion</key><string>11.0</string>
   <key>NSHighResolutionCapable</key><true/>
 </dict></plist>
 """.encode("utf-8")
 
-    launcher_sh = f"""#!/bin/bash
-HERE="$(cd "$(dirname "$0")/.." && pwd)"
-RES="$HERE/Resources"
+    launcher_sh = """#!/bin/bash
+HERE="$(cd "$(dirname "$0")" && pwd)"
+RES="$(cd "$HERE/../Resources" && pwd)"
 APP_SUP="$HOME/Library/Application Support/GameVault"
 mkdir -p "$APP_SUP"
-
 if [ -f "$RES/preconfig.json" ] && [ ! -f "$APP_SUP/config.json" ]; then
   cp "$RES/preconfig.json" "$APP_SUP/config.json"
 fi
-if [ ! -f "$APP_SUP/desktop_companion.py" ] || ! cmp -s "$RES/desktop_companion.py" "$APP_SUP/desktop_companion.py"; then
-  cp "$RES/desktop_companion.py" "$APP_SUP/desktop_companion.py"
-  chmod +x "$APP_SUP/desktop_companion.py"
+ARCH="$(uname -m)"
+if [ "$ARCH" = "arm64" ] && [ -x "$HERE/GameVaultCompanion-arm64" ]; then
+  exec "$HERE/GameVaultCompanion-arm64" "$@"
 fi
-if [ -f "$RES/preconfig.json" ]; then
-  cp "$RES/preconfig.json" "$APP_SUP/preconfig.json"
+if [ -x "$HERE/GameVaultCompanion-x64" ]; then
+  exec "$HERE/GameVaultCompanion-x64" "$@"
 fi
-
-# Find real Python 3 without triggering macOS Xcode Developer Tools dialog
-PY_BIN=""
-for CAND in /Library/Frameworks/Python.framework/Versions/Current/bin/python3 /opt/homebrew/bin/python3 /usr/local/bin/python3; do
-  if [ -x "$CAND" ]; then
-    PY_BIN="$CAND"
-    break
-  fi
-done
-if [ -z "$PY_BIN" ] && xcode-select -p >/dev/null 2>&1 && [ -x /usr/bin/python3 ]; then
-  PY_BIN="/usr/bin/python3"
-fi
-
-if [ -n "$PY_BIN" ]; then
-  if "$PY_BIN" -c "import tkinter" >/dev/null 2>&1; then
-    exec "$PY_BIN" "$APP_SUP/desktop_companion.py" --show-ui
-  fi
-  "$PY_BIN" "$APP_SUP/desktop_companion.py" --background --no-gui >/dev/null 2>&1 &
-fi
-
-exec /usr/bin/osascript -l JavaScript "$RES/mac_webview.js" "{target_companion}"
+exec "$HERE/GameVaultCompanion-arm64" "$@"
 """.encode("utf-8")
 
-    with open(COMPANION_PY_PATH, "rb") as f:
-        comp_py_bytes = f.read()
+    arm_bytes = open(OSX_ARM64_BIN, "rb").read() if os.path.isfile(OSX_ARM64_BIN) else b""
+    x64_bytes = open(OSX_X64_BIN, "rb").read() if os.path.isfile(OSX_X64_BIN) else b""
     icns_bytes = open(ICNS_PATH, "rb").read() if os.path.isfile(ICNS_PATH) else b""
 
     buf = io.BytesIO()
@@ -152,9 +133,11 @@ exec /usr/bin/osascript -l JavaScript "$RES/mac_webview.js" "{target_companion}"
         _zip_add_bytes(zf, f"{base}/Info.plist", info_plist, 0o644)
         _zip_add_bytes(zf, f"{base}/PkgInfo", b"APPL????", 0o644)
         _zip_add_bytes(zf, f"{base}/MacOS/GameVaultCompanion", launcher_sh, 0o755)
-        _zip_add_bytes(zf, f"{base}/Resources/desktop_companion.py", comp_py_bytes, 0o755)
-        _zip_add_bytes(zf, f"{base}/Resources/mac_webview.js", _MAC_WEBVIEW_JXA.encode("utf-8"), 0o644)
-        _zip_add_bytes(zf, f"{base}/Resources/preconfig.json", _preconfig_bytes(safe_url, agent_key, user_name), 0o644)
+        if arm_bytes:
+            _zip_add_bytes(zf, f"{base}/MacOS/GameVaultCompanion-arm64", arm_bytes, 0o755)
+        if x64_bytes:
+            _zip_add_bytes(zf, f"{base}/MacOS/GameVaultCompanion-x64", x64_bytes, 0o755)
+        _zip_add_bytes(zf, f"{base}/Resources/preconfig.json", _preconfig_bytes(safe_url, agent_key, user_name, override=bool(agent_key)), 0o644)
         if icns_bytes:
             _zip_add_bytes(zf, f"{base}/Resources/AppIcon.icns", icns_bytes, 0o644)
     return buf.getvalue()
@@ -199,14 +182,13 @@ def build_linux_deb(server_url: str, agent_key: str = "", user_name: str = "Play
     # 1. control.tar.gz
     control_txt = (
         "Package: gamevault-companion\n"
-        "Version: 2.0.0\n"
+        "Version: 2.2.0\n"
         "Section: games\n"
         "Priority: optional\n"
-        "Architecture: all\n"
-        "Depends: python3, python3-tk\n"
+        "Architecture: amd64\n"
         "Maintainer: GameVault <support@gamevault.local>\n"
         "Description: GameVault Live Monitor & Cross-Device Desktop Companion\n"
-        " Native desktop companion tracking installed games, hardware specs,\n"
+        " Native compiled Linux desktop companion tracking installed games, hardware specs,\n"
         " CPU/GPU/VRAM usage, and live cross-device gameplay telemetry.\n"
     ).encode("utf-8")
 
@@ -228,60 +210,36 @@ def build_linux_deb(server_url: str, agent_key: str = "", user_name: str = "Play
         _tar_add_bytes(tf, "./postinst", postinst_sh, 0o755, now)
 
     # 2. data.tar.gz
-    with open(COMPANION_PY_PATH, "rb") as f:
-        comp_bytes = f.read()
-    comp_mtime = int(os.path.getmtime(COMPANION_PY_PATH))
+    bin_bytes = open(LINUX_X64_BIN, "rb").read() if os.path.isfile(LINUX_X64_BIN) else b""
     png_bytes = open(PNG_PATH, "rb").read() if os.path.isfile(PNG_PATH) else b""
     svg_bytes = open(SVG_PATH, "rb").read() if os.path.isfile(SVG_PATH) else b""
-
-    bin_wrapper = (
-        "#!/bin/sh\n"
-        'USER_COMP="${XDG_DATA_HOME:-$HOME/.local/share}/gamevault/desktop_companion.py"\n'
-        'if [ -f "$USER_COMP" ] && [ "$USER_COMP" -nt /usr/lib/gamevault-companion/desktop_companion.py ]; then\n'
-        '  exec python3 "$USER_COMP" "$@"\n'
-        "fi\n"
-        "exec python3 /usr/lib/gamevault-companion/desktop_companion.py \"$@\"\n"
-    ).encode("utf-8")
 
     desktop_entry = (
         "[Desktop Entry]\n"
         "Type=Application\n"
         "Name=GameVault Companion\n"
         "Comment=Live Game Monitor & Cross-Device Telemetry\n"
-        "Exec=/usr/bin/gamevault-companion --show-ui\n"
+        "Exec=/usr/bin/gamevault-companion\n"
         "Icon=gamevault-companion\n"
         "Terminal=false\n"
         "Categories=Game;Utility;\n"
         "StartupWMClass=GameVault Desktop Companion\n"
     ).encode("utf-8")
 
-    autostart_entry = (
-        "[Desktop Entry]\n"
-        "Type=Application\n"
-        "Name=GameVault Live Monitor\n"
-        "Exec=/usr/bin/gamevault-companion --background --no-gui\n"
-        "Terminal=false\n"
-        "NoDisplay=true\n"
-        "X-GNOME-Autostart-enabled=true\n"
-    ).encode("utf-8")
-
     data_buf = io.BytesIO()
     with tarfile.open(fileobj=data_buf, mode="w:gz") as tf:
         for d in (
-            "./usr", "./usr/bin", "./usr/lib", "./usr/lib/gamevault-companion",
+            "./usr", "./usr/bin",
             "./usr/share", "./usr/share/applications", "./usr/share/icons",
             "./usr/share/icons/hicolor", "./usr/share/icons/hicolor/256x256",
             "./usr/share/icons/hicolor/256x256/apps",
             "./usr/share/icons/hicolor/scalable",
             "./usr/share/icons/hicolor/scalable/apps",
-            "./etc", "./etc/xdg", "./etc/xdg/autostart",
         ):
             _tar_add_dir(tf, d, 0o755, now)
-        _tar_add_bytes(tf, "./usr/lib/gamevault-companion/desktop_companion.py", comp_bytes, 0o755, comp_mtime)
-        _tar_add_bytes(tf, "./usr/lib/gamevault-companion/preconfig.json", _preconfig_bytes(safe_url, agent_key, user_name), 0o644, now)
-        _tar_add_bytes(tf, "./usr/bin/gamevault-companion", bin_wrapper, 0o755, now)
+        if bin_bytes:
+            _tar_add_bytes(tf, "./usr/bin/gamevault-companion", bin_bytes, 0o755, now)
         _tar_add_bytes(tf, "./usr/share/applications/gamevault-companion.desktop", desktop_entry, 0o644, now)
-        _tar_add_bytes(tf, "./etc/xdg/autostart/gamevault-companion-agent.desktop", autostart_entry, 0o644, now)
         if png_bytes:
             _tar_add_bytes(tf, "./usr/share/icons/hicolor/256x256/apps/gamevault-companion.png", png_bytes, 0o644, now)
         if svg_bytes:
@@ -296,20 +254,18 @@ def build_linux_deb(server_url: str, agent_key: str = "", user_name: str = "Play
 
 
 def build_linux_portable_tarball(server_url: str, agent_key: str = "", user_name: str = "Player") -> bytes:
-    """Build portable Linux/SteamOS bundle containing static x86_64 launcher binary + desktop entry."""
+    """Build portable Linux/SteamOS bundle containing native compiled x86_64 binary + desktop entry."""
     safe_url = (server_url or "https://gamevault-tyler-tejas.vercel.app").strip().rstrip("/")
     now = int(time.time())
-    with open(COMPANION_PY_PATH, "rb") as f:
-        comp_bytes = f.read()
     png_bytes = open(PNG_PATH, "rb").read() if os.path.isfile(PNG_PATH) else b""
-    bin_bytes = open(LINUX_LAUNCHER_BIN, "rb").read() if os.path.isfile(LINUX_LAUNCHER_BIN) else b""
+    bin_bytes = open(LINUX_X64_BIN, "rb").read() if os.path.isfile(LINUX_X64_BIN) else b""
 
     desktop_entry = (
         "[Desktop Entry]\n"
         "Type=Application\n"
         "Name=GameVault Companion\n"
         "Comment=GameVault Live Monitor & Cross-Device Stats\n"
-        'Exec=sh -c \'D="$(dirname "$1")"; exec "$D/GameVaultCompanion" --show-ui\' _ %k\n'
+        'Exec=sh -c \'D="$(dirname "$1")"; exec "$D/GameVaultCompanion"\' _ %k\n'
         "Icon=utilities-system-monitor\n"
         "Terminal=false\n"
         "Categories=Game;Utility;\n"
@@ -321,8 +277,7 @@ def build_linux_portable_tarball(server_url: str, agent_key: str = "", user_name
         _tar_add_dir(tf, prefix, 0o755, now)
         if bin_bytes:
             _tar_add_bytes(tf, f"{prefix}/GameVaultCompanion", bin_bytes, 0o755, now)
-        _tar_add_bytes(tf, f"{prefix}/desktop_companion.py", comp_bytes, 0o755, now)
-        _tar_add_bytes(tf, f"{prefix}/preconfig.json", _preconfig_bytes(safe_url, agent_key, user_name), 0o644, now)
+        _tar_add_bytes(tf, f"{prefix}/preconfig.json", _preconfig_bytes(safe_url, agent_key, user_name, override=bool(agent_key)), 0o644, now)
         _tar_add_bytes(tf, f"{prefix}/GameVault Companion.desktop", desktop_entry, 0o755, now)
         if png_bytes:
             _tar_add_bytes(tf, f"{prefix}/gamevault.png", png_bytes, 0o644, now)

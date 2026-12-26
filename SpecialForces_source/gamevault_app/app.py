@@ -138,7 +138,7 @@ _AGENT_SCRIPT_PATHS = (
     "/api/agent/update/windows.exe",
 )
 
-COMPANION_VERSION = "2.1.0"
+COMPANION_VERSION = "2.2.0"
 _FILE_HASH_CACHE = {}
 
 
@@ -167,6 +167,9 @@ def _companion_update_info():
     srv = _preferred_server_url()
     win_sha, win_size = _file_sha256_and_size(desktop_packager.WIN_TEMPLATE_EXE)
     py_sha, py_size = _file_sha256_and_size(desktop_packager.COMPANION_PY_PATH)
+    lin_sha, _ = _file_sha256_and_size(desktop_packager.LINUX_X64_BIN)
+    arm_sha, _ = _file_sha256_and_size(desktop_packager.OSX_ARM64_BIN)
+    x64_sha, _ = _file_sha256_and_size(desktop_packager.OSX_X64_BIN)
     return {
         "version": COMPANION_VERSION,
         "windows_sha256": win_sha,
@@ -175,6 +178,12 @@ def _companion_update_info():
         "companion_py_sha256": py_sha,
         "companion_py_size": py_size,
         "companion_py_url": f"{srv}/api/agent/companion.py",
+        "linux_sha256": lin_sha,
+        "linux_url": f"{srv}/static/downloads/GameVaultCompanion-linux-x64",
+        "macos_arm64_sha256": arm_sha,
+        "macos_arm64_url": f"{srv}/static/downloads/GameVaultCompanion-osx-arm64",
+        "macos_x64_sha256": x64_sha,
+        "macos_x64_url": f"{srv}/static/downloads/GameVaultCompanion-osx-x64",
     }
 
 
@@ -1569,60 +1578,35 @@ def monitor_download_windows_exe():
 def monitor_download_macos_app():
     if not uid():
         return redirect(url_for("login"))
-    token = monitor_service.get_or_create_user_agent_token(uid())
-    user = next((u for u in g.users if u["user_id"] == uid()), None)
-    uname = f"{user['first_name']} {user['last_name']}".strip() if user else "Player"
-    payload = desktop_packager.build_macos_app_zip(_preferred_server_url(), token, uname)
-    return Response(
-        payload,
-        mimetype="application/zip",
-        headers={"Content-Disposition": 'attachment; filename="GameVault-Companion-macOS.zip"'},
-    )
+    return redirect(url_for("static", filename="downloads/GameVault-Companion-macOS.zip"))
+
+
+@app.get("/monitor/download/linux")
+def monitor_download_linux_bin():
+    if not uid():
+        return redirect(url_for("login"))
+    return redirect(url_for("static", filename="downloads/GameVaultCompanion-linux-x64"))
 
 
 @app.get("/monitor/download/linux.deb")
 def monitor_download_linux_deb():
     if not uid():
         return redirect(url_for("login"))
-    token = monitor_service.get_or_create_user_agent_token(uid())
-    user = next((u for u in g.users if u["user_id"] == uid()), None)
-    uname = f"{user['first_name']} {user['last_name']}".strip() if user else "Player"
-    payload = desktop_packager.build_linux_deb(_preferred_server_url(), token, uname)
-    return Response(
-        payload,
-        mimetype="application/vnd.debian.binary-package",
-        headers={"Content-Disposition": 'attachment; filename="GameVault-Companion.deb"'},
-    )
+    return redirect(url_for("static", filename="downloads/GameVault-Companion-Linux.deb"))
 
 
 @app.get("/monitor/download/chromebook.deb")
 def monitor_download_chromebook_deb():
     if not uid():
         return redirect(url_for("login"))
-    token = monitor_service.get_or_create_user_agent_token(uid())
-    user = next((u for u in g.users if u["user_id"] == uid()), None)
-    uname = f"{user['first_name']} {user['last_name']}".strip() if user else "Player"
-    payload = desktop_packager.build_linux_deb(_preferred_server_url(), token, uname)
-    return Response(
-        payload,
-        mimetype="application/vnd.debian.binary-package",
-        headers={"Content-Disposition": 'attachment; filename="GameVault-Companion-Chromebook.deb"'},
-    )
+    return redirect(url_for("static", filename="downloads/GameVault-Companion-Linux.deb"))
 
 
 @app.get("/monitor/download/linux-portable.tar.gz")
 def monitor_download_linux_tarball():
     if not uid():
         return redirect(url_for("login"))
-    token = monitor_service.get_or_create_user_agent_token(uid())
-    user = next((u for u in g.users if u["user_id"] == uid()), None)
-    uname = f"{user['first_name']} {user['last_name']}".strip() if user else "Player"
-    payload = desktop_packager.build_linux_portable_tarball(_preferred_server_url(), token, uname)
-    return Response(
-        payload,
-        mimetype="application/gzip",
-        headers={"Content-Disposition": 'attachment; filename="GameVault-Companion-Linux.tar.gz"'},
-    )
+    return redirect(url_for("static", filename="downloads/GameVault-Companion-Linux.tar.gz"))
 
 
 @app.get("/monitor/download/setup.bat")

@@ -156,16 +156,17 @@
       <a class="btn primary" href="{{ url_for('monitor_download_macos_app') }}">⬇ Download macOS App (.zip)</a>
       <button type="button" class="btn sm gv-pwa-btn" onclick="triggerPwaApp(this)">＋ Install Browser App Window</button>
     </div>
-    <p class="hint" style="margin:0">Downloads and extracts <strong>GameVault Companion.app</strong> pre-linked to your account. Double-click (or drag to <em>Applications</em>) to open the native Mac app window, detect Apple Silicon / Intel specs &amp; installed games, and enable background auto-sync. <small>(First launch from browser: Right-click → Open if macOS Gatekeeper asks.)</small></p>
+    <p class="hint" style="margin:0">Downloads and extracts <strong>GameVault Companion.app</strong> — a standalone native macOS application (Apple Silicon &amp; Intel, no Python required). Double-click (or drag to <em>Applications</em>) to open the full native dark-theme app, sign in with 1-click browser login, and auto-update from the cloud. <small>(First launch: Right-click → Open if macOS Gatekeeper asks.)</small></p>
   </div>
 
   <div class="os-pane" id="pane-linux" {{ '' if client_os == 'linux' else 'hidden' }}>
     <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:10px">
-      <a class="btn primary" href="{{ url_for('monitor_download_linux_deb') }}">⬇ Download Ubuntu / Debian App (.deb)</a>
-      <a class="btn" href="{{ url_for('monitor_download_linux_tarball') }}">⬇ Portable App Bundle (.tar.gz — SteamOS / Fedora / Arch)</a>
+      <a class="btn primary" href="{{ url_for('monitor_download_linux_bin') }}">⬇ Download Linux Executable</a>
+      <a class="btn" href="{{ url_for('monitor_download_linux_deb') }}">⬇ Ubuntu / Debian (.deb)</a>
+      <a class="btn" href="{{ url_for('monitor_download_linux_tarball') }}">⬇ Portable Bundle (.tar.gz)</a>
       <button type="button" class="btn sm gv-pwa-btn" onclick="triggerPwaApp(this)">＋ Install Browser App Window</button>
     </div>
-    <p class="hint" style="margin:0"><strong>Ubuntu / Debian / Mint / Pop!_OS:</strong> Double-click the <code>.deb</code> download to install via Software Center and launch <em>GameVault Companion</em> from your Apps menu.<br><strong>Steam Deck (SteamOS) / Fedora / Arch:</strong> Extract the portable bundle and double-click <em>GameVault Companion</em> (compiled static launcher + auto-menu setup).</p>
+    <p class="hint" style="margin:0"><strong>Standalone Linux Executable (no Python required):</strong> Download <code>GameVaultCompanion-linux-x64</code>, mark executable (<code>chmod +x</code>), and run — opens the full native dark-theme companion with 1-click browser login and auto-updates.<br><strong>Ubuntu / Debian / SteamOS:</strong> Use the <code>.deb</code> installer or portable <code>.tar.gz</code> bundle.</p>
   </div>
 
   <div class="os-pane" id="pane-chromebook" {{ '' if client_os == 'chromebook' else 'hidden' }}>
