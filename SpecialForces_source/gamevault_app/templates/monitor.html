@@ -156,7 +156,7 @@
       <a class="btn primary" href="{{ url_for('monitor_download_macos_app') }}">⬇ Download macOS App (.zip)</a>
       <button type="button" class="btn sm gv-pwa-btn" onclick="triggerPwaApp(this)">＋ Install Browser App Window</button>
     </div>
-    <p class="hint" style="margin:0">Downloads and extracts <strong>GameVault Companion.app</strong> — a standalone native macOS application (Apple Silicon &amp; Intel, no Python required). Double-click (or drag to <em>Applications</em>) to open the full native dark-theme app, sign in with 1-click browser login, and auto-update from the cloud. <small>(First launch: Right-click → Open if macOS Gatekeeper asks.)</small></p>
+    <p class="hint" style="margin:0">Downloads and extracts <strong>GameVault Companion.app</strong> — a standalone native macOS application (Universal Apple Silicon &amp; Intel, no Python required). Drag it to <em>Applications</em> and open. <small>(Because the build is not yet Apple-notarized, if macOS says <em>“is damaged”</em> after downloading from a browser, run <code>xattr -cr "/Applications/GameVault Companion.app"</code> once in Terminal — or for Downloads: <code>xattr -cr ~/"Downloads/GameVault Companion.app"</code> — then open it normally.)</small></p>
   </div>
 
   <div class="os-pane" id="pane-linux" {{ '' if client_os == 'linux' else 'hidden' }}>
