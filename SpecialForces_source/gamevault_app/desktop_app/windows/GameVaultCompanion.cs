@@ -3221,12 +3221,19 @@ namespace GameVaultCompanion
             var topBar = new Panel { Dock = DockStyle.Top, Height = 86, BackColor = GvDarkTheme.Card, Padding = new Padding(14, 10, 14, 10) };
 
             var row1 = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 32, WrapContents = false };
+            var row1 = new Panel { Dock = DockStyle.Top, Height = 32 };
+            var row1Left = new FlowLayoutPanel { Dock = DockStyle.Left, AutoSize = true, WrapContents = false };
             var titleLbl = new Label { Text = "GameVault Desktop Companion", AutoSize = true, Font = new Font("Segoe UI", 12.5f, FontStyle.Bold), ForeColor = Color.White, Margin = new Padding(0, 2, 12, 0) };
             _lblCloudBadge = new Label { Text = "[SYNC] Cloud Syncing", AutoSize = true, Font = new Font("Segoe UI", 9f, FontStyle.Bold), ForeColor = GvDarkTheme.Green, Margin = new Padding(0, 5, 14, 0) };
+            row1Left.Controls.AddRange(new Control[] { titleLbl, _lblCloudBadge });
+
+            var row1Right = new FlowLayoutPanel { Dock = DockStyle.Right, AutoSize = true, WrapContents = false };
             _badgeAdmin = GvDarkTheme.MakeBadge("ADMIN", Color.Orange, Color.Black);
             _badgeFounder = GvDarkTheme.MakeBadge("FOUNDER", GvDarkTheme.Accent, Color.White);
             _lblHeaderMeta = new Label { AutoSize = true, Font = new Font("Segoe UI", 8.5f), ForeColor = GvDarkTheme.Muted, Margin = new Padding(0, 6, 0, 0) };
             row1.Controls.AddRange(new Control[] { titleLbl, _lblCloudBadge, _badgeAdmin, _badgeFounder, _lblHeaderMeta });
+            row1Right.Controls.AddRange(new Control[] { _badgeAdmin, _badgeFounder, _lblHeaderMeta });
+            row1.Controls.AddRange(new Control[] { row1Right, row1Left });
 
             var row2 = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 34, WrapContents = false };
             var swLbl = new Label { Text = "Tracked PC:", AutoSize = true, ForeColor = GvDarkTheme.Muted, Font = new Font("Segoe UI", 9f, FontStyle.Bold), Margin = new Padding(0, 6, 6, 0) };
@@ -3317,6 +3324,7 @@ namespace GameVaultCompanion
             dashSplit.Controls.Add(genreCard, 0, 0);
             dashSplit.Controls.Add(topCard, 1, 0);
             tDash.Controls.AddRange(new Control[] { dashSplit, dashStatusCard, dashKpis });
+            tDash.Controls.AddRange(new Control[] { dashSplit, dashKpis });
 
             // 2. Live Monitor Tab
             var tLive = new TabPage("Live Monitor") { BackColor = GvDarkTheme.Bg, Padding = new Padding(12) };

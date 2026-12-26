@@ -211,9 +211,6 @@ public sealed class MainWindow : Window
         dashPage.Children.Add(dKpiGrid.WithDock(Dock.Top));
 
         _dSub = new TextBlock { Text = "Loading library breakdown...", Foreground = GvTheme.Muted, FontSize = 12, FontWeight = FontWeight.Bold };
-        var dStatusCard = Ui.CardPanel(_dSub, new Thickness(12, 10));
-        dStatusCard.Margin = new Thickness(0, 0, 0, 10);
-        dashPage.Children.Add(dStatusCard.WithDock(Dock.Top));
 
         var dSplit = new Grid { ColumnDefinitions = new ColumnDefinitions("45*,55*") };
         _trDashGenres = new DarkTable(new[] { "Genre", "Titles", "Hours" }, new[] { 50, 22, 28 });
