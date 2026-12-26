@@ -218,7 +218,9 @@ def load_user():
     g.agent_user_id = None
     cur_uid = session.get("user_id")
     g.user = q(
-        "SELECT user_id, first_name, last_name, email, registered_date, last_login FROM USERS WHERE user_id = %s",
+        """SELECT user_id, first_name, last_name, email, registered_date, last_login,
+                  is_admin, has_founder_pass, plan_tier, founder_granted_at
+           FROM USERS WHERE user_id = %s""",
         (cur_uid,),
         one=True,
     ) if cur_uid else None
@@ -625,6 +627,10 @@ def session_delete(entry_id, num):
 # ---------------------------------------------------------------- F6 performance
 @app.get("/performance")
 def performance():
+    if not (g.user.get("has_founder_pass") or g.user.get("is_admin")):
+        return render_template("performance.html", rigs=[], rig_id=None, rows=[], margin=10,
+                               entries=[], entry_id=None, regression=[], version_col="driver_version",
+                               max_fps=1.0, founder_locked=True)
     rigs = q("SELECT rig_id, rig_name, cpu_model, gpu_model FROM RIG_PROFILE WHERE user_id = %s ORDER BY rig_name", (uid(),))
     rig_id = request.args.get("rig_id", type=int) or (rigs[0]["rig_id"] if rigs else None)
     margin = request.args.get("margin", 10, type=float)
@@ -975,6 +981,11 @@ def user_delete():
 @app.post("/accounts/rig/save")
 def rig_save():
     fm = request.form
+    if not fm.get("id") and not (g.user.get("has_founder_pass") or g.user.get("is_admin")):
+        cnt = q("SELECT COUNT(*) AS c FROM RIG_PROFILE WHERE user_id = %s", (uid(),), one=True)["c"]
+        if cnt >= 1:
+            flash("Vault Basic (Free) supports 1 hardware rig. Unlock the Founder's Pass for unlimited PCs.", "error")
+            return redirect(url_for("accounts"))
     res = [r for r in fm.getlist("resolutions") if r in RESOLUTIONS]
     try:
         with tx() as cur:
@@ -1373,7 +1384,7 @@ def api_agent_login():
     if not email or not password:
         return jsonify({"ok": False, "error": "Email and password are required."}), 400
     user = q(
-        "SELECT user_id, first_name, last_name, password_hash FROM USERS WHERE LOWER(email) = LOWER(%s)",
+        "SELECT user_id, first_name, last_name, password_hash, is_admin, has_founder_pass, plan_tier FROM USERS WHERE LOWER(email) = LOWER(%s)",
         (email,),
         one=True,
     )
@@ -1385,6 +1396,9 @@ def api_agent_login():
         "ok": True,
         "user_id": user["user_id"],
         "user_name": uname,
+        "is_admin": bool(user["is_admin"]),
+        "has_founder_pass": bool(user["has_founder_pass"]),
+        "plan_tier": user["plan_tier"] or "free",
         "agent_key": token,
         "server_url": _preferred_server_url(),
     })
@@ -2077,6 +2091,11 @@ def stats_lookup_save():
 @app.post("/stats/watcher/save")
 def stats_watcher_save():
     fm = request.form
+    if not (g.user.get("has_founder_pass") or g.user.get("is_admin")):
+        wcnt = q("SELECT COUNT(*) AS c FROM STAT_WATCHER WHERE user_id = %s", (uid(),), one=True)["c"]
+        if wcnt >= 1:
+            flash("Vault Basic (Free) includes 1 Stat Watcher. Unlock the Founder's Pass for unlimited watchers.", "error")
+            return redirect(request.referrer or url_for("stats_hub"))
     entry_id = fm.get("entry_id", type=int) or None
     gtitle = (fm.get("game_title") or "*").strip()[:150] or "*"
     if entry_id and gtitle == "*":
@@ -2158,7 +2177,8 @@ def api_agent_overview():
     if not user_id:
         return jsonify({"ok": False, "error": "No user associated with this monitor key."}), 400
     user_row = q(
-        "SELECT user_id, first_name, last_name, email FROM USERS WHERE user_id = %s",
+        """SELECT user_id, first_name, last_name, email, is_admin, has_founder_pass, plan_tier
+           FROM USERS WHERE user_id = %s""",
         (user_id,),
         one=True,
     )
@@ -2532,6 +2552,26 @@ def api_agent_overview():
             }
             for lg in logins
         ],
+        "admin_users": [
+            {
+                "user_id": au["user_id"],
+                "first_name": au["first_name"],
+                "last_name": au["last_name"],
+                "email": au["email"],
+                "is_admin": bool(au["is_admin"]),
+                "has_founder_pass": bool(au["has_founder_pass"]),
+                "plan_tier": au["plan_tier"] or "free",
+                "rigs": int(au["rigs"] or 0),
+                "entries": int(au["entries"] or 0),
+            }
+            for au in q(
+                """SELECT u.user_id, u.first_name, u.last_name, u.email,
+                          u.is_admin, u.has_founder_pass, u.plan_tier,
+                          (SELECT COUNT(*) FROM RIG_PROFILE r WHERE r.user_id = u.user_id) AS rigs,
+                          (SELECT COUNT(*) FROM USER_LIB_ENTRY e WHERE e.user_id = u.user_id) AS entries
+                   FROM USERS u ORDER BY u.user_id"""
+            )
+        ] if user_row.get("is_admin") else [],
     })
 
 
@@ -2715,6 +2755,11 @@ def friends_add():
     if target_uid == uid():
         flash("You cannot add yourself as a friend.", "error")
         return redirect(request.referrer or url_for("friends_hub"))
+    if not (g.user.get("has_founder_pass") or g.user.get("is_admin")):
+        fcnt = q("SELECT COUNT(*) AS c FROM FRIENDSHIP WHERE user_id = %s", (uid(),), one=True)["c"]
+        if fcnt >= 5:
+            flash("Vault Basic (Free) supports up to 5 friends. Unlock the Founder's Pass for unlimited friends.", "error")
+            return redirect(request.referrer or url_for("friends_hub"))
 
     target = q("SELECT user_id, first_name, last_name FROM USERS WHERE user_id = %s", (target_uid,), one=True)
     if not target:
@@ -3743,6 +3788,147 @@ def api_agent_rules_delete(rule_id):
         user_id=user_id,
     )
     return jsonify({"ok": True})
+
+
+def _is_agent_founder(user_id):
+    row = q("SELECT is_admin, has_founder_pass FROM USERS WHERE user_id = %s", (user_id,), one=True)
+    return bool(row and (row["is_admin"] or row["has_founder_pass"]))
+
+
+@app.get("/admin")
+def admin_panel():
+    if not g.user or not g.user.get("is_admin"):
+        flash("Admin access required.", "error")
+        return redirect(url_for("dashboard"))
+    users = q(
+        """SELECT u.user_id, u.first_name, u.last_name, u.email, u.registered_date, u.last_login,
+                  u.is_admin, u.has_founder_pass, u.plan_tier, u.founder_granted_at,
+                  (SELECT COUNT(*) FROM RIG_PROFILE r WHERE r.user_id = u.user_id) AS rig_count,
+                  (SELECT COUNT(*) FROM USER_LIB_ENTRY e WHERE e.user_id = u.user_id) AS lib_count,
+                  (SELECT COUNT(*) FROM PLAY_SESSION s JOIN USER_LIB_ENTRY e ON e.entry_id = s.entry_id WHERE e.user_id = u.user_id) AS sess_count
+           FROM USERS u ORDER BY u.is_admin DESC, u.has_founder_pass DESC, u.user_id"""
+    )
+    audits = q(
+        """SELECT a.audit_id, a.action, a.created_at,
+                  t.first_name || ' ' || t.last_name AS target_name, t.email AS target_email,
+                  COALESCE(g.first_name || ' ' || g.last_name, 'System') AS actor_name
+           FROM USER_ACCESS_AUDIT a
+           JOIN USERS t ON t.user_id = a.target_user_id
+           LEFT JOIN USERS g ON g.user_id = a.granted_by_user_id
+           ORDER BY a.created_at DESC LIMIT 40"""
+    )
+    summary = {
+        "total_users": len(users),
+        "admins": sum(1 for u in users if u["is_admin"]),
+        "founders": sum(1 for u in users if u["has_founder_pass"]),
+        "rigs": sum(int(u["rig_count"] or 0) for u in users),
+        "sessions": sum(int(u["sess_count"] or 0) for u in users),
+    }
+    return render_template("admin.html", users=users, audits=audits, summary=summary)
+
+
+@app.post("/admin/user/<int:target_id>/toggle-admin")
+def admin_toggle_admin(target_id):
+    if not g.user or not g.user.get("is_admin"):
+        abort(403)
+    if target_id == uid():
+        flash("You cannot revoke your own admin access.", "error")
+        return redirect(url_for("admin_panel"))
+    row = q("SELECT first_name, last_name, is_admin FROM USERS WHERE user_id = %s", (target_id,), one=True)
+    if not row:
+        flash("User not found.", "error")
+        return redirect(url_for("admin_panel"))
+    new_val = not bool(row["is_admin"])
+    with tx() as cur:
+        cur.execute("UPDATE USERS SET is_admin = %s WHERE user_id = %s", (new_val, target_id))
+        cur.execute(
+            "INSERT INTO USER_ACCESS_AUDIT(target_user_id, granted_by_user_id, action) VALUES (%s, %s, %s)",
+            (target_id, uid(), "GRANT_ADMIN" if new_val else "REVOKE_ADMIN"),
+        )
+    flash(f"{'Granted' if new_val else 'Revoked'} Admin access for {row['first_name']} {row['last_name']}.", "ok")
+    return redirect(url_for("admin_panel"))
+
+
+@app.post("/admin/user/<int:target_id>/toggle-founder")
+def admin_toggle_founder(target_id):
+    if not g.user or not g.user.get("is_admin"):
+        abort(403)
+    row = q("SELECT first_name, last_name, has_founder_pass FROM USERS WHERE user_id = %s", (target_id,), one=True)
+    if not row:
+        flash("User not found.", "error")
+        return redirect(url_for("admin_panel"))
+    new_val = not bool(row["has_founder_pass"])
+    with tx() as cur:
+        cur.execute(
+            """UPDATE USERS
+               SET has_founder_pass = %s,
+                   plan_tier = %s,
+                   founder_granted_at = CASE WHEN %s THEN COALESCE(founder_granted_at, CURRENT_TIMESTAMP) ELSE NULL END
+               WHERE user_id = %s""",
+            (new_val, "founder" if new_val else "free", new_val, target_id),
+        )
+        cur.execute(
+            "INSERT INTO USER_ACCESS_AUDIT(target_user_id, granted_by_user_id, action) VALUES (%s, %s, %s)",
+            (target_id, uid(), "GRANT_FOUNDER_PASS" if new_val else "REVOKE_FOUNDER_PASS"),
+        )
+    flash(f"{'Granted' if new_val else 'Revoked'} Founder's Pass for {row['first_name']} {row['last_name']}.", "ok")
+    return redirect(url_for("admin_panel"))
+
+
+@app.get("/api/agent/admin/users")
+def api_agent_admin_users():
+    user_id, err = _require_agent_user()
+    if err:
+        return err
+    me = q("SELECT is_admin FROM USERS WHERE user_id = %s", (user_id,), one=True)
+    if not me or not me["is_admin"]:
+        return jsonify({"ok": False, "error": "Admin access required."}), 403
+    users = q(
+        """SELECT u.user_id, u.first_name, u.last_name, u.email, u.is_admin, u.has_founder_pass, u.plan_tier,
+                  (SELECT COUNT(*) FROM RIG_PROFILE r WHERE r.user_id = u.user_id) AS rigs,
+                  (SELECT COUNT(*) FROM USER_LIB_ENTRY e WHERE e.user_id = u.user_id) AS entries
+           FROM USERS u ORDER BY u.user_id"""
+    )
+    return jsonify({"ok": True, "users": [dict(u) for u in users]})
+
+
+@app.post("/api/agent/admin/user/<int:target_id>/entitlement")
+def api_agent_admin_entitlement(target_id):
+    user_id, err = _require_agent_user()
+    if err:
+        return err
+    me = q("SELECT is_admin FROM USERS WHERE user_id = %s", (user_id,), one=True)
+    if not me or not me["is_admin"]:
+        return jsonify({"ok": False, "error": "Admin access required."}), 403
+    d = request.get_json(silent=True) or {}
+    field = (d.get("field") or "").strip()
+    if field not in ("is_admin", "has_founder_pass"):
+        return jsonify({"ok": False, "error": "Invalid entitlement field."}), 400
+    if field == "is_admin" and target_id == user_id:
+        return jsonify({"ok": False, "error": "You cannot revoke your own admin access."}), 400
+    row = q("SELECT user_id, is_admin, has_founder_pass FROM USERS WHERE user_id = %s", (target_id,), one=True)
+    if not row:
+        return jsonify({"ok": False, "error": "User not found."}), 404
+    new_val = not bool(row[field]) if "value" not in d else bool(d["value"])
+    with tx() as cur:
+        if field == "is_admin":
+            cur.execute("UPDATE USERS SET is_admin = %s WHERE user_id = %s", (new_val, target_id))
+            action = "GRANT_ADMIN" if new_val else "REVOKE_ADMIN"
+        else:
+            cur.execute(
+                """UPDATE USERS
+                   SET has_founder_pass = %s,
+                       plan_tier = %s,
+                       founder_granted_at = CASE WHEN %s THEN COALESCE(founder_granted_at, CURRENT_TIMESTAMP) ELSE NULL END
+                   WHERE user_id = %s""",
+                (new_val, "founder" if new_val else "free", new_val, target_id),
+            )
+            action = "GRANT_FOUNDER_PASS" if new_val else "REVOKE_FOUNDER_PASS"
+        cur.execute(
+            "INSERT INTO USER_ACCESS_AUDIT(target_user_id, granted_by_user_id, action) VALUES (%s, %s, %s)",
+            (target_id, user_id, action),
+        )
+    return jsonify({"ok": True, "field": field, "value": new_val})
 
 
 if __name__ == "__main__":

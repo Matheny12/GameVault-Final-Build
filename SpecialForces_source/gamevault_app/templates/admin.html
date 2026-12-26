@@ -1,0 +1,104 @@
+{% extends "base.html" %}
+{% block title %}Admin Console{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Admin Console — Access &amp; Founder's Pass</h1>
+    <p class="muted">Manage administrator privileges and grant or revoke lifetime Founder's Pass access across Web, Windows, and Apple apps.</p>
+  </div>
+</div>
+
+<div class="kpis" style="margin-bottom:18px">
+  <div class="kpi"><div class="val">{{ summary.total_users }}</div><div class="lbl">Total Users</div></div>
+  <div class="kpi"><div class="val" style="color:#fbbf24">{{ summary.admins }}</div><div class="lbl">Admins</div></div>
+  <div class="kpi"><div class="val" style="color:var(--accent)">{{ summary.founders }}</div><div class="lbl">Founder's Pass Holders</div></div>
+  <div class="kpi"><div class="val">{{ summary.rigs }}</div><div class="lbl">Registered Rigs</div></div>
+  <div class="kpi"><div class="val">{{ summary.sessions }}</div><div class="lbl">Total Sessions</div></div>
+</div>
+
+<div class="card" style="margin-bottom:18px">
+  <h2>Users &amp; Entitlements</h2>
+  <table>
+    <thead>
+      <tr>
+        <th>ID</th>
+        <th>User</th>
+        <th>Email</th>
+        <th>Plan</th>
+        <th>Admin</th>
+        <th>Founder's Pass</th>
+        <th>Rigs</th>
+        <th>Games</th>
+        <th>Actions</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for u in users %}
+      <tr>
+        <td>#{{ u.user_id }}</td>
+        <td><strong>{{ u.first_name }} {{ u.last_name }}</strong></td>
+        <td class="muted">{{ u.email }}</td>
+        <td>
+          {% if u.has_founder_pass %}
+            <span class="tag" style="background:var(--accent);color:#fff">Founder</span>
+          {% else %}
+            <span class="tag">Free</span>
+          {% endif %}
+        </td>
+        <td>
+          {% if u.is_admin %}
+            <span class="tag" style="background:#f59e0b;color:#0b1020;font-weight:700">Admin</span>
+          {% else %}
+            <span class="muted">No</span>
+          {% endif %}
+        </td>
+        <td>
+          {% if u.has_founder_pass %}
+            <span style="color:var(--green);font-weight:600">Unlocked</span>
+          {% else %}
+            <span class="muted">Locked</span>
+          {% endif %}
+        </td>
+        <td>{{ u.rig_count }}</td>
+        <td>{{ u.lib_count }}</td>
+        <td style="display:flex;gap:8px;flex-wrap:wrap">
+          <form class="inline" method="post" action="{{ url_for('admin_toggle_founder', target_id=u.user_id) }}">
+            <button class="btn sm {{ 'ghost' if u.has_founder_pass else 'primary' }}">
+              {{ "Revoke Founder Pass" if u.has_founder_pass else "Give Founder Pass" }}
+            </button>
+          </form>
+          {% if u.user_id != g.user.user_id %}
+          <form class="inline" method="post" action="{{ url_for('admin_toggle_admin', target_id=u.user_id) }}">
+            <button class="btn sm ghost">
+              {{ "Revoke Admin" if u.is_admin else "Make Admin" }}
+            </button>
+          </form>
+          {% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+
+<div class="card">
+  <h2>Access Audit Log (USER_ACCESS_AUDIT)</h2>
+  <table>
+    <thead>
+      <tr><th>When</th><th>Target User</th><th>Action</th><th>Granted By</th></tr>
+    </thead>
+    <tbody>
+      {% for a in audits %}
+      <tr>
+        <td class="muted">{{ a.created_at.strftime('%b %d, %Y %H:%M') }}</td>
+        <td>{{ a.target_name }} <span class="muted">({{ a.target_email }})</span></td>
+        <td><span class="tag">{{ a.action }}</span></td>
+        <td>{{ a.actor_name }}</td>
+      </tr>
+      {% else %}
+      <tr><td colspan="4" class="muted">No admin or Founder's Pass changes recorded yet.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}

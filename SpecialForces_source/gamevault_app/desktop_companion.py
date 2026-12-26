@@ -881,7 +881,8 @@ class CompanionAgent:
             if ov and ov.get("ok"):
                 self.cached_overview = ov
                 if ov.get("user"):
-                    self.user_name = f"{ov['user'].get('first_name', '')} {ov['user'].get('last_name', '')}".strip() or self.user_name
+                    badges = (" [ADMIN]" if ov["user"].get("is_admin") else "") + (" [FOUNDER]" if ov["user"].get("has_founder_pass") else "")
+                    self.user_name = (f"{ov['user'].get('first_name', '')} {ov['user'].get('last_name', '')}".strip() or self.user_name) + badges
                 try:
                     with open(self.cache_file, "w", encoding="utf-8") as f:
                         json.dump(ov, f)

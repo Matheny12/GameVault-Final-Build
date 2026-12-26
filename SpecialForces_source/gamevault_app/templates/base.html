@@ -42,10 +42,17 @@
       <a href="{{ url_for('catalog') }}" class="{{ 'active' if ep.startswith('catalog') or ep.startswith('game') or ep.startswith('simple') }}">Catalog</a>
       <a href="{{ url_for('accounts') }}" class="{{ 'active' if ep.startswith('accounts') or ep.startswith('user') or ep.startswith('rig') }}">Account &amp; Rigs</a>
       <a href="{{ url_for('monitor') }}" class="{{ 'active' if ep.startswith('monitor') }}">Live Monitor</a>
+      {% if g.user.is_admin %}
+      <a href="{{ url_for('admin_panel') }}" class="{{ 'active' if ep.startswith('admin') }}" style="color:#fbbf24">Admin</a>
+      {% endif %}
     </div>
     <a id="livePill" class="live-pill" href="{{ url_for('monitor') }}" title="Cloud monitor &amp; PC telemetry status"><span class="live-dot"></span><span id="livePillText">Cloud ready</span></a>
     <div class="nav-user">
-      <a href="{{ url_for('accounts') }}" class="tag" style="margin:0;padding:6px 11px;font-size:13px;color:var(--text)">👤 {{ g.user.first_name }} {{ g.user.last_name }}</a>
+      <a href="{{ url_for('accounts') }}" class="tag" style="margin:0;padding:6px 11px;font-size:13px;color:var(--text)">
+        👤 {{ g.user.first_name }} {{ g.user.last_name }}
+        {% if g.user.is_admin %}<span style="margin-left:6px;padding:1px 6px;border-radius:4px;background:#f59e0b;color:#0b1020;font-size:10px;font-weight:700">ADMIN</span>{% endif %}
+        {% if g.user.has_founder_pass %}<span style="margin-left:4px;padding:1px 6px;border-radius:4px;background:var(--accent);color:#fff;font-size:10px;font-weight:700">FOUNDER</span>{% endif %}
+      </a>
       <form class="inline" method="post" action="{{ url_for('logout') }}"><button class="btn sm ghost">Log out</button></form>
     </div>
   </div>

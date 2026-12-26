@@ -3001,6 +3001,14 @@ namespace GameVaultCompanion
         private readonly List<Dictionary<string, object>> _identityItems = new List<Dictionary<string, object>>();
         private readonly List<Dictionary<string, object>> _ruleItems = new List<Dictionary<string, object>>();
 
+        // Admin controls
+        private TabControl _tabs;
+        private TabPage _tAdmin;
+        private DataGridView _dgAdminUsers;
+        private readonly List<Dictionary<string, object>> _adminUserItems = new List<Dictionary<string, object>>();
+        private bool _isAdmin = false;
+        private bool _hasFounderPass = false;
+
         private DateTime _pendingRigUntil = DateTime.MinValue;
         private string _pendingRigTarget = null;
 
@@ -3124,7 +3132,7 @@ namespace GameVaultCompanion
             topBar.Controls.Add(row1);
             topBar.Controls.Add(row2);
 
-            var tabs = new TabControl { Dock = DockStyle.Fill, Font = new Font("Segoe UI", 9f, FontStyle.Bold), Padding = new Point(10, 6) };
+            _tabs = new TabControl { Dock = DockStyle.Fill, Font = new Font("Segoe UI", 9f, FontStyle.Bold), Padding = new Point(10, 6) };
 
             // 1. Dashboard Tab
             var tDash = new TabPage("Dashboard") { BackColor = GvDarkTheme.Bg, Padding = new Padding(12) };
@@ -3401,9 +3409,22 @@ namespace GameVaultCompanion
             subAcctTabs.TabPages.AddRange(new TabPage[] { stRigs, stIds, stRules, stLogins });
             tRigs.Controls.AddRange(new Control[] { subAcctTabs, acctTop });
 
-            tabs.TabPages.AddRange(new TabPage[] { tDash, tLive, tLib, tSess, tStats, tCat, tFriends, tRigs });
-            tabs.SelectedTab = tLive;
-            Controls.AddRange(new Control[] { tabs, topBar });
+            // 9. Admin Tab (added dynamically when is_admin == true)
+            _tAdmin = new TabPage("Admin") { BackColor = GvDarkTheme.Bg, Padding = new Padding(10) };
+            var admBar = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 38, BackColor = GvDarkTheme.Card, Padding = new Padding(6, 4, 6, 4) };
+            var btnAdmFounder = GvDarkTheme.MakeBtn("Give / Revoke Founder Pass", true);
+            btnAdmFounder.Click += delegate { ToggleAdminEntitlement("has_founder_pass"); };
+            var btnAdmRole = GvDarkTheme.MakeBtn("Make / Revoke Admin", false);
+            btnAdmRole.Click += delegate { ToggleAdminEntitlement("is_admin"); };
+            admBar.Controls.AddRange(new Control[] { btnAdmFounder, btnAdmRole });
+            var admCard = MakeCardPanel(8); admCard.Dock = DockStyle.Fill;
+            _dgAdminUsers = GvDarkTheme.MakeGrid(new string[] { "ID", "User", "Email", "Plan", "Admin", "Founder Pass", "Rigs", "Games" }, new int[] { 6, 18, 24, 10, 10, 14, 9, 9 });
+            admCard.Controls.Add(_dgAdminUsers);
+            _tAdmin.Controls.AddRange(new Control[] { admCard, admBar });
+
+            _tabs.TabPages.AddRange(new TabPage[] { tDash, tLive, tLib, tSess, tStats, tCat, tFriends, tRigs });
+            _tabs.SelectedTab = tLive;
+            Controls.AddRange(new Control[] { _tabs, topBar });
         }
 
         public void ApplyLive(
@@ -3613,8 +3634,35 @@ namespace GameVaultCompanion
             var usr = GvJson.Dict(ov, "user");
             if (usr != null)
             {
-                _lblProfileSummary.Text = string.Format("Signed in as: {0} {1}\nEmail: {2}",
-                    GvJson.Str(usr, "first_name"), GvJson.Str(usr, "last_name"), GvJson.Str(usr, "email"));
+                _isAdmin = GvJson.Bool(usr, "is_admin");
+                _hasFounderPass = GvJson.Bool(usr, "has_founder_pass");
+                string badges = (_isAdmin ? " [ADMIN]" : "") + (_hasFounderPass ? " [FOUNDER PASS]" : " [FREE TIER]");
+                _lblProfileSummary.Text = string.Format("Signed in as: {0} {1}{2}\nEmail: {3}",
+                    GvJson.Str(usr, "first_name"), GvJson.Str(usr, "last_name"), badges, GvJson.Str(usr, "email"));
+                if (_isAdmin && !_tabs.TabPages.Contains(_tAdmin)) _tabs.TabPages.Add(_tAdmin);
+                else if (!_isAdmin && _tabs.TabPages.Contains(_tAdmin)) _tabs.TabPages.Remove(_tAdmin);
+            }
+
+            _adminUserItems.Clear();
+            if (_isAdmin)
+            {
+                var admRows = new List<string[]>();
+                foreach (object ao in GvJson.Arr(ov, "admin_users"))
+                {
+                    var au = ao as Dictionary<string, object>; if (au == null) continue;
+                    _adminUserItems.Add(au);
+                    admRows.Add(new string[] {
+                        "#" + GvJson.Int(au, "user_id", 0),
+                        (GvJson.Str(au, "first_name") + " " + GvJson.Str(au, "last_name")).Trim(),
+                        GvJson.Str(au, "email"),
+                        GvJson.Bool(au, "has_founder_pass") ? "Founder" : "Free",
+                        GvJson.Bool(au, "is_admin") ? "Yes" : "No",
+                        GvJson.Bool(au, "has_founder_pass") ? "Unlocked" : "Locked",
+                        GvJson.Int(au, "rigs", 0).ToString(),
+                        GvJson.Int(au, "entries", 0).ToString()
+                    });
+                }
+                GvDarkTheme.PopulateGrid(_dgAdminUsers, admRows);
             }
 
             _rigItems.Clear();
@@ -4346,6 +4394,14 @@ namespace GameVaultCompanion
             int idx = SelectedIndex(_dgRules, _ruleItems.Count);
             if (idx < 0) { MessageBox.Show(this, "Select a rule first.", "GameVault"); return; }
             ApiAction("POST", "/api/agent/rules/" + GvJson.Str(_ruleItems[idx], "id") + "/delete", new Dictionary<string, object>(), null);
+        }
+
+        private void ToggleAdminEntitlement(string field)
+        {
+            int idx = SelectedIndex(_dgAdminUsers, _adminUserItems.Count);
+            if (idx < 0) { MessageBox.Show(this, "Select a user row first.", "GameVault Admin"); return; }
+            int targetId = GvJson.Int(_adminUserItems[idx], "user_id", 0);
+            ApiAction("POST", "/api/agent/admin/user/" + targetId + "/entitlement", new Dictionary<string, object> { { "field", field } }, null);
         }
 
         private void CheckForUpdatesFromSite()

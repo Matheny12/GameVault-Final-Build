@@ -19,6 +19,9 @@ final class GvMonitorEngine: ObservableObject {
         didSet { UserDefaults.standard.set(agentKey, forKey: "gv_agent_key") }
     }
     @Published var userName: String = "Player"
+    @Published var isAdmin: Bool = false
+    @Published var hasFounderPass: Bool = false
+    @Published var planTier: String = "free"
     @Published var cloudOnline: Bool = false
     @Published var isPlaying: Bool = false
     @Published var activeGame: GvRunningGame?
@@ -179,6 +182,9 @@ final class GvMonitorEngine: ObservableObject {
                 lastOverviewFetch = Date()
                 if let usr = ov["user"] as? [String: Any] {
                     userName = "\(usr["first_name"] as? String ?? "") \(usr["last_name"] as? String ?? "")".trimmingCharacters(in: .whitespaces)
+                    isAdmin = (usr["is_admin"] as? Bool) ?? false
+                    hasFounderPass = (usr["has_founder_pass"] as? Bool) ?? false
+                    planTier = (usr["plan_tier"] as? String) ?? "free"
                 }
                 if let mon = ov["monitor"] as? [String: Any], let sr = mon["selected_rig"] as? String, !sr.isEmpty {
                     selectedRig = sr

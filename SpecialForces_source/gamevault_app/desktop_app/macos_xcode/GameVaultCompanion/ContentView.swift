@@ -9,6 +9,7 @@ enum GvTab: String, CaseIterable, Identifiable {
     case catalog = "Catalog"
     case friends = "Friends & Peers"
     case account = "Account & PCs"
+    case admin = "Admin"
 
     var id: String { rawValue }
 }
@@ -37,6 +38,7 @@ struct ContentView: View {
                     case .catalog: catalogView
                     case .friends: friendsView
                     case .account: accountView
+                    case .admin: adminView
                     }
                 }
                 .padding(14)
@@ -63,6 +65,18 @@ struct ContentView: View {
                     .font(.system(size: 12, weight: .bold))
                     .foregroundColor(engine.cloudOnline ? (engine.isPlaying ? GvTheme.accent : GvTheme.green) : GvTheme.red)
                 Spacer()
+                if engine.isAdmin {
+                    Text("ADMIN")
+                        .font(.system(size: 10, weight: .bold))
+                        .padding(.horizontal, 6).padding(.vertical, 2)
+                        .background(Color.orange).foregroundColor(.black).cornerRadius(4)
+                }
+                if engine.hasFounderPass {
+                    Text("FOUNDER")
+                        .font(.system(size: 10, weight: .bold))
+                        .padding(.horizontal, 6).padding(.vertical, 2)
+                        .background(GvTheme.accent).foregroundColor(.white).cornerRadius(4)
+                }
                 Text("\(engine.userName) • \(engine.lastSyncText)")
                     .font(.system(size: 11))
                     .foregroundColor(GvTheme.muted)
@@ -90,7 +104,7 @@ struct ContentView: View {
     private var tabStrip: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 6) {
-                ForEach(GvTab.allCases) { tab in
+                ForEach(GvTab.allCases.filter { $0 != .admin || engine.isAdmin }) { tab in
                     Button(tab.rawValue) { selectedTab = tab }
                         .buttonStyle(GvButtonStyle(primary: selectedTab == tab))
                 }
@@ -336,7 +350,7 @@ struct ContentView: View {
                 HStack {
                     VStack(alignment: .leading, spacing: 4) {
                         Text("Mac Background Agent & App Store Sandbox").font(.headline).foregroundColor(.white)
-                        Text("Server: \(engine.serverUrl) • Signed in as \(engine.userName)")
+                        Text("Server: \(engine.serverUrl) • \(engine.userName) • Plan: \(engine.hasFounderPass ? "Founder's Pass" : "Free")")
                             .font(.system(size: 12)).foregroundColor(GvTheme.muted)
                     }
                     Spacer()
@@ -359,6 +373,39 @@ struct ContentView: View {
                         }
                         Divider().background(GvTheme.line)
                     }
+                }
+            }
+        }
+    }
+
+    private var adminView: some View {
+        let users = engine.overview["admin_users"] as? [[String: Any]] ?? []
+        return GvCard {
+            VStack(alignment: .leading, spacing: 10) {
+                Text("Admin Console — Users & Founder's Pass (\(users.count))")
+                    .font(.headline).foregroundColor(.white)
+                ForEach(Array(users.enumerated()), id: \.offset) { _, u in
+                    let uid = u["user_id"] as? Int ?? 0
+                    let isAdm = (u["is_admin"] as? Bool) ?? false
+                    let isFnd = (u["has_founder_pass"] as? Bool) ?? false
+                    HStack {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("#\(uid) \(u["first_name"] as? String ?? "") \(u["last_name"] as? String ?? "")")
+                                .foregroundColor(.white).fontWeight(.semibold)
+                            Text("\(u["email"] as? String ?? "") • Rigs: \(u["rigs"] as? Int ?? 0) • Games: \(u["entries"] as? Int ?? 0)")
+                                .font(.system(size: 11)).foregroundColor(GvTheme.muted)
+                        }
+                        Spacer()
+                        Button(isFnd ? "Revoke Founder Pass" : "Give Founder Pass") {
+                            Task { _ = await engine.postAction("/api/agent/admin/user/\(uid)/entitlement", body: ["field": "has_founder_pass"]) }
+                        }
+                        .buttonStyle(GvButtonStyle(primary: !isFnd))
+                        Button(isAdm ? "Revoke Admin" : "Make Admin") {
+                            Task { _ = await engine.postAction("/api/agent/admin/user/\(uid)/entitlement", body: ["field": "is_admin"]) }
+                        }
+                        .buttonStyle(GvButtonStyle())
+                    }
+                    Divider().background(GvTheme.line)
                 }
             }
         }
