@@ -388,6 +388,7 @@ namespace GameVaultCompanion
         public string ServerUrl;
         public string AgentKey;
         public volatile bool LastOk = false;
+        public volatile string LastError = "";
 
         public GvApiClient(string serverUrl, string agentKey)
         {
@@ -431,22 +432,27 @@ namespace GameVaultCompanion
             catch (WebException wex)
             {
                 LastOk = false;
+                LastError = wex.Message;
                 try
                 {
                     if (wex.Response != null)
                     {
+                        var hr = wex.Response as HttpWebResponse;
+                        if (hr != null) LastError = string.Format("HTTP {0}: {1}", (int)hr.StatusCode, hr.StatusDescription);
                         using (var sr = new StreamReader(wex.Response.GetResponseStream(), Encoding.UTF8))
                         {
-                            return GvJson.ParseDict(sr.ReadToEnd());
+                            var parsed = GvJson.ParseDict(sr.ReadToEnd());
+                            if (parsed != null) return parsed;
                         }
                     }
                 }
                 catch { }
                 return null;
             }
-            catch
+            catch (Exception ex)
             {
                 LastOk = false;
+                LastError = ex.Message;
                 return null;
             }
         }
@@ -3065,7 +3071,7 @@ namespace GameVaultCompanion
                 var res = _bridge.Api.Request(method, path, body);
                 if (res == null || !GvJson.Bool(res, "ok"))
                 {
-                    string err = res != null ? GvJson.Str(res, "error") : "Request failed (server unreachable).";
+                    string err = res != null ? GvJson.Str(res, "error") : (string.IsNullOrEmpty(_bridge.Api.LastError) ? "Request failed (server unreachable)." : _bridge.Api.LastError);
                     if (string.IsNullOrEmpty(err)) err = "Operation failed.";
                     MessageBox.Show(this, err, "GameVault", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                     return false;
