@@ -3972,6 +3972,11 @@ def admin_panel():
            JOIN USERS u ON u.user_id = ap.admin_user_id
            ORDER BY ap.created_at DESC LIMIT 20"""
     )
+    connected_bank = q(
+        """SELECT bank_id, account_holder, bank_name, last4, routing_last4, stripe_bank_id, created_at
+           FROM ADMIN_BANK_ACCOUNT WHERE is_default = TRUE ORDER BY created_at DESC LIMIT 1""",
+        one=True,
+    )
     rev_row = q("SELECT COALESCE(SUM(amount_cents), 0) AS gross, COUNT(*) AS cnt FROM FOUNDER_PURCHASE WHERE status = 'paid'", one=True) or {}
     sk, price_cents = _stripe_cfg()
     stripe_avail_cents, stripe_pend_cents, stripe_err = 0, 0, None
@@ -3993,7 +3998,69 @@ def admin_panel():
         "stripe_err": stripe_err,
     }
     return render_template("admin.html", users=users, audits=audits, summary=summary, qtxt=qtxt,
-                           purchases=purchases, payouts=payouts, billing=billing)
+                           purchases=purchases, payouts=payouts, billing=billing, connected_bank=connected_bank)
+
+
+@app.post("/admin/bank/connect")
+def admin_bank_connect():
+    if not g.user or not g.user.get("is_admin"):
+        abort(403)
+    fm = request.form
+    holder = (fm.get("account_holder") or "").strip()[:100]
+    routing = re.sub(r"\D", "", fm.get("routing_number") or "")
+    acct_num = re.sub(r"\D", "", fm.get("account_number") or "")
+    if not holder or len(routing) != 9 or len(acct_num) < 4:
+        flash("Account holder name, 9-digit routing number, and account number are required.", "error")
+        return redirect(url_for("admin_panel"))
+
+    acct, aerr = _stripe_request("GET", "account")
+    if aerr or not acct or not acct.get("id"):
+        flash(aerr or "Could not fetch Stripe account.", "error")
+        return redirect(url_for("admin_panel"))
+
+    ext, eerr = _stripe_request(
+        "POST",
+        f"accounts/{acct['id']}/external_accounts",
+        {
+            "external_account[object]": "bank_account",
+            "external_account[country]": "US",
+            "external_account[currency]": "usd",
+            "external_account[account_holder_name]": holder,
+            "external_account[account_holder_type]": "individual",
+            "external_account[routing_number]": routing,
+            "external_account[account_number]": acct_num,
+            "external_account[default_for_currency]": "true",
+        },
+    )
+    if eerr or not ext or not ext.get("id"):
+        flash(eerr or "Could not connect bank account.", "error")
+        return redirect(url_for("admin_panel"))
+
+    with tx() as cur:
+        cur.execute("UPDATE ADMIN_BANK_ACCOUNT SET is_default = FALSE WHERE is_default = TRUE")
+        cur.execute(
+            """INSERT INTO ADMIN_BANK_ACCOUNT(admin_user_id, account_holder, bank_name, last4, routing_last4, stripe_bank_id, is_default)
+               VALUES (%s, %s, %s, %s, %s, %s, TRUE)""",
+            (
+                uid(),
+                holder,
+                (ext.get("bank_name") or "Connected US Bank")[:100],
+                (ext.get("last4") or acct_num[-4:])[:4],
+                routing[-4:],
+                ext["id"],
+            ),
+        )
+    flash(f"Connected {ext.get('bank_name') or 'bank account'} (•••• {ext.get('last4') or acct_num[-4:]})!", "ok")
+    return redirect(url_for("admin_panel"))
+
+
+@app.post("/admin/bank/remove")
+def admin_bank_remove():
+    if not g.user or not g.user.get("is_admin"):
+        abort(403)
+    ex("UPDATE ADMIN_BANK_ACCOUNT SET is_default = FALSE WHERE is_default = TRUE")
+    flash("Disconnected bank account from GameVault admin.", "ok")
+    return redirect(url_for("admin_panel"))
 
 
 @app.post("/admin/payout")
@@ -4008,7 +4075,11 @@ def admin_payout():
     if avail_cents <= 0:
         flash("No available USD balance in Stripe to pull right now (funds may still be pending).", "error")
         return redirect(url_for("admin_panel"))
-    payout, perr = _stripe_request("POST", "payouts", {"amount": str(avail_cents), "currency": "usd"})
+    bank = q("SELECT stripe_bank_id FROM ADMIN_BANK_ACCOUNT WHERE is_default = TRUE ORDER BY created_at DESC LIMIT 1", one=True)
+    params = {"amount": str(avail_cents), "currency": "usd"}
+    if bank and bank.get("stripe_bank_id"):
+        params["destination"] = bank["stripe_bank_id"]
+    payout, perr = _stripe_request("POST", "payouts", params)
     if perr or not payout:
         flash(perr or "Stripe payout failed.", "error")
         return redirect(url_for("admin_panel"))
