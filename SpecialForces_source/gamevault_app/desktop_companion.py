@@ -1182,7 +1182,116 @@ def run_tk_companion(agent):
     nb = ttk.Notebook(root)
     nb.pack(fill="both", expand=True, padx=10, pady=10)
 
-    # Tab 1: Live Monitor + Cross-Device Activity
+    def api_action(method, path, body=None, ok_msg=None):
+        res = agent.api.request(method, path, body or {})
+        if not res or not res.get("ok"):
+            err = (res or {}).get("error") or "Request failed (server unreachable)."
+            messagebox.showwarning("GameVault", err, parent=root)
+            return False
+        agent.cmd_q.put(("refresh", None))
+        if ok_msg:
+            messagebox.showinfo("GameVault", ok_msg, parent=root)
+        return True
+
+    def open_form_dialog(title, fields, on_submit):
+        dlg = tk.Toplevel(root)
+        dlg.title(title)
+        dlg.configure(bg=BG)
+        dlg.resizable(False, False)
+        dlg.transient(root)
+        dlg.grab_set()
+        widgets = {}
+        for f in fields:
+            tk.Label(dlg, text=f["label"], bg=BG, fg=MUTED, font=("Segoe UI", 8, "bold"), anchor="w").pack(fill="x", padx=16, pady=(10, 2))
+            if f.get("choices"):
+                var = tk.StringVar(value=f.get("value") or f["choices"][0])
+                w = ttk.Combobox(dlg, textvariable=var, values=f["choices"], state="readonly", width=40)
+                w.pack(fill="x", padx=16)
+                widgets[f["key"]] = var
+            else:
+                var = tk.StringVar(value=str(f.get("value") or ""))
+                w = tk.Entry(dlg, textvariable=var, bg=CARD2, fg="#ffffff", insertbackground="#ffffff",
+                             relief="flat", show="*" if f.get("password") else "", width=42)
+                w.pack(fill="x", padx=16, ipady=4)
+                widgets[f["key"]] = var
+
+        def submit():
+            vals = {k: v.get().strip() for k, v in widgets.items()}
+            if on_submit(vals, dlg):
+                dlg.destroy()
+
+        bf = tk.Frame(dlg, bg=BG, pady=12)
+        bf.pack(fill="x", padx=16)
+        tk.Button(bf, text="Save", command=submit, bg=ACCENT, fg="#ffffff", relief="flat", padx=14, pady=5, font=("Segoe UI", 9, "bold")).pack(side="right")
+        tk.Button(bf, text="Cancel", command=dlg.destroy, bg=CARD2, fg="#ffffff", relief="flat", padx=12, pady=5).pack(side="right", padx=(0, 8))
+
+    def make_tree(parent, cols):
+        tr = ttk.Treeview(parent, columns=cols, show="headings")
+        for c in cols:
+            tr.heading(c, text=c)
+            tr.column(c, width=110, anchor="w")
+        tr.pack(fill="both", expand=True, pady=(6, 0))
+        return tr
+
+    def fill_tree(tr, rows):
+        sel_key = None
+        sel = tr.selection()
+        if sel:
+            vals = tr.item(sel[0], "values")
+            if vals:
+                sel_key = (str(vals[0]), str(vals[1]) if len(vals) > 1 else "")
+        y0 = tr.yview()[0] if tr.get_children() else 0.0
+        tr.delete(*tr.get_children())
+        target_iid = None
+        for r in rows:
+            iid = tr.insert("", "end", values=r)
+            if sel_key and r and (str(r[0]), str(r[1]) if len(r) > 1 else "") == sel_key:
+                target_iid = iid
+        if target_iid:
+            tr.selection_set(target_iid)
+            tr.focus(target_iid)
+        if y0 > 0:
+            tr.yview_moveto(y0)
+
+    def selected_idx(tr):
+        sel = tr.selection()
+        if not sel:
+            return -1
+        return tr.index(sel[0])
+
+    # State caches for interactive tabs
+    state_cache = {
+        "ov": {}, "lib": [], "sess": [], "stats": [], "watchers": [],
+        "cat": [], "friends": [], "peers": [], "rigs": [], "ids": [], "rules": [], "admin": []
+    }
+
+    # 1. Dashboard Tab
+    t_dash = tk.Frame(nb, bg=BG, padx=10, pady=10)
+    nb.add(t_dash, text="Dashboard")
+    dash_kpis = tk.Frame(t_dash, bg=BG)
+    dash_kpis.pack(fill="x")
+    dash_vals = {}
+    for idx, (k, cap) in enumerate([("total", "Total Titles"), ("rate", "Completion Rate"), ("rating", "Avg Rating (1-10)"), ("hours", "Total Hours"), ("longest", "Longest Played")]):
+        f = tk.Frame(dash_kpis, bg=CARD, padx=10, pady=8)
+        f.pack(side="left", fill="both", expand=True, padx=(0 if idx == 0 else 6, 0))
+        v = tk.Label(f, text="-", bg=CARD, fg=ACCENT if idx == 0 else "#ffffff", font=("Segoe UI", 13, "bold"), anchor="w")
+        v.pack(fill="x")
+        tk.Label(f, text=cap, bg=CARD, fg=MUTED, font=("Segoe UI", 8), anchor="w").pack(fill="x")
+        dash_vals[k] = v
+    lbl_dash_sub = tk.Label(t_dash, text="", bg=CARD, fg=MUTED, font=("Segoe UI", 9, "bold"), anchor="w", padx=12, pady=8)
+    lbl_dash_sub.pack(fill="x", pady=8)
+    dash_split = tk.Frame(t_dash, bg=BG)
+    dash_split.pack(fill="both", expand=True)
+    dg_left = tk.Frame(dash_split, bg=CARD, padx=10, pady=8)
+    dg_left.pack(side="left", fill="both", expand=True, padx=(0, 8))
+    tk.Label(dg_left, text="Playtime by Primary Genre", bg=CARD, fg="#ffffff", font=("Segoe UI", 10, "bold"), anchor="w").pack(fill="x")
+    tr_dash_genres = make_tree(dg_left, ("Genre", "Titles", "Hours"))
+    dg_right = tk.Frame(dash_split, bg=CARD, padx=10, pady=8)
+    dg_right.pack(side="left", fill="both", expand=True)
+    tk.Label(dg_right, text="Most Played Games", bg=CARD, fg="#ffffff", font=("Segoe UI", 10, "bold"), anchor="w").pack(fill="x")
+    tr_dash_top = make_tree(dg_right, ("Title", "Status", "Hours", "Done"))
+
+    # 2. Live Monitor Tab
     t_live = tk.Frame(nb, bg=BG, padx=10, pady=10)
     nb.add(t_live, text="Live Monitor")
     live_card = tk.Frame(t_live, bg=CARD, padx=14, pady=12)
@@ -1212,37 +1321,351 @@ def run_tk_companion(agent):
     tk.Label(sp_card, text="Tracked Hardware Specs", bg=CARD, fg="#ffffff", font=("Segoe UI", 10, "bold"), anchor="w").pack(fill="x")
     lbl_specs = tk.Label(sp_card, text="", bg=CARD, fg=TEXT, font=("Segoe UI", 9), justify="left", anchor="nw")
     lbl_specs.pack(fill="both", expand=True, pady=(6, 0))
-
     od_card = tk.Frame(mid, bg=CARD, padx=10, pady=10)
     od_card.pack(side="left", fill="both", expand=True)
     tk.Label(od_card, text="Live Activity Across All Connected Devices", bg=CARD, fg="#ffffff", font=("Segoe UI", 10, "bold"), anchor="w").pack(fill="x")
-
-    def make_tree(parent, cols):
-        tr = ttk.Treeview(parent, columns=cols, show="headings")
-        for c in cols:
-            tr.heading(c, text=c)
-            tr.column(c, width=110, anchor="w")
-        tr.pack(fill="both", expand=True, pady=(6, 0))
-        return tr
-
     tr_devices = make_tree(od_card, ("Device", "Status", "Playing Game", "Live FPS", "CPU / GPU"))
 
-    def tab_tree(title_lbl, cols):
-        fr = tk.Frame(nb, bg=BG, padx=8, pady=8)
-        nb.add(fr, text=title_lbl)
-        return make_tree(fr, cols)
+    # 3. Library & Games Tab
+    t_lib = tk.Frame(nb, bg=BG, padx=8, pady=8)
+    nb.add(t_lib, text="Library & Games")
+    lib_bar = tk.Frame(t_lib, bg=CARD, padx=8, pady=6)
+    lib_bar.pack(fill="x", pady=(0, 6))
+    lib_q = tk.StringVar()
+    lib_st = tk.StringVar(value="All Statuses")
+    tk.Label(lib_bar, text="Filter:", bg=CARD, fg=MUTED, font=("Segoe UI", 9)).pack(side="left")
+    tk.Entry(lib_bar, textvariable=lib_q, bg=BG, fg="#ffffff", insertbackground="#ffffff", relief="flat", width=22).pack(side="left", padx=6, ipady=3)
+    ttk.Combobox(lib_bar, textvariable=lib_st, values=["All Statuses", "Playing", "Backlog", "Completed", "Dropped", "Unfinished"], state="readonly", width=13).pack(side="left", padx=4)
 
-    tr_lib = tab_tree("Library", ("Title", "Status", "Hours", "Done", "Storefront", "Platform", "Rating"))
-    tr_inst = tab_tree("Installed Games", ("Title", "Store", "Developer", "Executable", "Version"))
-    tr_sess = tab_tree("Sessions & FPS", ("Game", "Started", "Min", "Avg FPS", "CPU %", "GPU %", "VRAM MB", "Preset", "PC / Rig"))
-    tr_stats = tab_tree("Player Stats", ("Game", "Player", "Category", "Stat", "Value", "Unit"))
-    tr_rigs = tab_tree("PCs & Sync", ("PC / Rig Name", "CPU", "GPU", "RAM", "Resolutions", "Sessions", "Status"))
-    tr_friends = tab_tree("Friends", ("Friend", "Status", "Games", "Total Hours"))
+    def on_add_lib():
+        cat = (state_cache["ov"].get("catalog") or {})
+        games = cat.get("games") or []
+        plats = cat.get("platforms") or []
+        if not games or not plats:
+            messagebox.showinfo("GameVault", "Add a game and platform in Catalog first.", parent=root)
+            return
+        g_map = {f"{g['title']} ({g['game_type']})": g["game_id"] for g in games}
+        p_map = {p["name"]: p["platform_id"] for p in plats}
+        open_form_dialog("Add Game to Library", [
+            {"key": "game", "label": "Game", "choices": list(g_map.keys())},
+            {"key": "plat", "label": "Platform", "choices": list(p_map.keys()), "value": "PC" if "PC" in p_map else list(p_map.keys())[0]},
+            {"key": "fmt", "label": "Format", "choices": ["Digital", "Physical"], "value": "Digital"},
+            {"key": "store", "label": "Storefront", "value": "Steam"},
+            {"key": "status", "label": "Status", "choices": ["Backlog", "Playing", "Completed", "Dropped"], "value": "Backlog"},
+        ], lambda v, d: api_action("POST", "/api/agent/library/add", {
+            "game_id": g_map[v["game"]], "platform_id": p_map[v["plat"]],
+            "ownership_fmt": v["fmt"], "storefront": v["store"], "status": v["status"]
+        }))
 
-    def fill_tree(tr, rows):
-        tr.delete(*tr.get_children())
-        for r in rows:
-            tr.insert("", "end", values=r)
+    def on_edit_lib():
+        i = selected_idx(tr_lib)
+        if i < 0 or i >= len(state_cache["lib"]):
+            return
+        item = state_cache["lib"][i]
+        open_form_dialog(f"Edit {item['title']}", [
+            {"key": "status", "label": "Status", "choices": ["Backlog", "Playing", "Completed", "Dropped"], "value": item["status"]},
+            {"key": "rating", "label": "Rating (1-10, blank to clear)", "value": item.get("rating") or ""},
+        ], lambda v, d: api_action("POST", f"/api/agent/library/{item['entry_id']}/edit", v))
+
+    def on_del_lib():
+        i = selected_idx(tr_lib)
+        if i < 0 or i >= len(state_cache["lib"]):
+            return
+        item = state_cache["lib"][i]
+        if messagebox.askyesno("Remove", f"Remove '{item['title']}' and its sessions?", parent=root):
+            api_action("POST", f"/api/agent/library/{item['entry_id']}/delete", {})
+
+    tk.Button(lib_bar, text="+ Add to Library", command=on_add_lib, bg=ACCENT, fg="#ffffff", relief="flat", padx=10, pady=4, font=("Segoe UI", 9, "bold")).pack(side="left", padx=4)
+    tk.Button(lib_bar, text="Edit Status/Rating", command=on_edit_lib, bg=CARD2, fg="#ffffff", relief="flat", padx=10, pady=4).pack(side="left", padx=4)
+    tk.Button(lib_bar, text="Remove", command=on_del_lib, bg=CARD2, fg="#ffffff", relief="flat", padx=10, pady=4).pack(side="left", padx=4)
+
+    lib_split = tk.PanedWindow(t_lib, orient="vertical", bg=BG, sashwidth=6)
+    lib_split.pack(fill="both", expand=True)
+    lib_top = tk.Frame(lib_split, bg=CARD, padx=8, pady=6)
+    tk.Label(lib_top, text="Your GameVault Cloud Library", bg=CARD, fg="#ffffff", font=("Segoe UI", 9, "bold"), anchor="w").pack(fill="x")
+    tr_lib = make_tree(lib_top, ("Title", "Status", "Hours", "Done", "Store", "Platform", "Rating"))
+    lib_bot = tk.Frame(lib_split, bg=CARD, padx=8, pady=6)
+    tk.Label(lib_bot, text="Installed PC Games Detected", bg=CARD, fg="#ffffff", font=("Segoe UI", 9, "bold"), anchor="w").pack(fill="x")
+    tr_inst = make_tree(lib_bot, ("Title", "Store", "Developer", "Executable", "Version"))
+    lib_split.add(lib_top)
+    lib_split.add(lib_bot)
+
+    # 4. Sessions & Perf Tab
+    t_sess = tk.Frame(nb, bg=BG, padx=8, pady=8)
+    nb.add(t_sess, text="Sessions & Perf")
+    sess_bar = tk.Frame(t_sess, bg=CARD, padx=8, pady=6)
+    sess_bar.pack(fill="x", pady=(0, 6))
+
+    def on_add_sess():
+        pc_entries = [l for l in (state_cache["ov"].get("library") or []) if l.get("platform_type") == "PC"]
+        rigs = state_cache["rigs"]
+        if not pc_entries or not rigs:
+            messagebox.showinfo("GameVault", "Need at least one PC library entry and one Hardware Rig.", parent=root)
+            return
+        e_map = {f"{e['title']} ({e['storefront']})": e["entry_id"] for e in pc_entries}
+        r_map = {r["rig_name"]: r["rig_id"] for r in rigs}
+        now_s = datetime.now().strftime("%Y-%m-%dT%H:%M")
+        open_form_dialog("Log Manual Play Session", [
+            {"key": "entry", "label": "PC Game", "choices": list(e_map.keys())},
+            {"key": "rig", "label": "Rig", "choices": list(r_map.keys())},
+            {"key": "start_time", "label": "Start (YYYY-MM-DDTHH:MM)", "value": now_s},
+            {"key": "end_time", "label": "End (YYYY-MM-DDTHH:MM)", "value": now_s},
+            {"key": "avg_fps", "label": "Avg FPS", "value": "60"},
+            {"key": "avg_cpu", "label": "Avg CPU %", "value": "30"},
+            {"key": "avg_gpu", "label": "Avg GPU %", "value": "60"},
+            {"key": "peak_vram", "label": "Peak VRAM (MB)", "value": "2048"},
+            {"key": "graphics_preset", "label": "Preset", "choices": ["Low", "Medium", "High", "Ultra", "Custom"], "value": "High"},
+        ], lambda v, d: api_action("POST", "/api/agent/sessions/new", {
+            "entry_id": e_map[v["entry"]], "rig_id": r_map[v["rig"]],
+            "start_time": v["start_time"], "end_time": v["end_time"],
+            "avg_fps": v["avg_fps"], "avg_cpu": v["avg_cpu"], "avg_gpu": v["avg_gpu"],
+            "peak_vram": v["peak_vram"], "graphics_preset": v["graphics_preset"]
+        }))
+
+    def on_del_sess():
+        i = selected_idx(tr_sess)
+        if i < 0 or i >= len(state_cache["sess"]):
+            return
+        s = state_cache["sess"][i]
+        api_action("POST", f"/api/agent/sessions/{s['entry_id']}/{s['session_num']}/delete", {})
+
+    tk.Button(sess_bar, text="+ Log Manual Session", command=on_add_sess, bg=ACCENT, fg="#ffffff", relief="flat", padx=10, pady=4, font=("Segoe UI", 9, "bold")).pack(side="left", padx=4)
+    tk.Button(sess_bar, text="Delete Selected Session", command=on_del_sess, bg=CARD2, fg="#ffffff", relief="flat", padx=10, pady=4).pack(side="left", padx=4)
+    sess_split = tk.PanedWindow(t_sess, orient="vertical", bg=BG, sashwidth=6)
+    sess_split.pack(fill="both", expand=True)
+    s_top = tk.Frame(sess_split, bg=CARD, padx=8, pady=6)
+    tk.Label(s_top, text="Recent Play Sessions", bg=CARD, fg="#ffffff", font=("Segoe UI", 9, "bold"), anchor="w").pack(fill="x")
+    tr_sess = make_tree(s_top, ("Game", "Started", "Min", "Avg FPS", "CPU %", "GPU %", "VRAM MB", "Preset", "PC / Rig"))
+    s_bot = tk.Frame(sess_split, bg=CARD, padx=8, pady=6)
+    tk.Label(s_bot, text="Per-Rig Performance & Bottleneck Analysis", bg=CARD, fg="#ffffff", font=("Segoe UI", 9, "bold"), anchor="w").pack(fill="x")
+    tr_perf = make_tree(s_bot, ("PC / Rig", "Game", "Sessions", "Avg FPS", "CPU %", "GPU %", "Peak VRAM", "Verdict"))
+    sess_split.add(s_top)
+    sess_split.add(s_bot)
+
+    # 5. Player Stats Tab
+    t_stats = tk.Frame(nb, bg=BG, padx=8, pady=8)
+    nb.add(t_stats, text="Player Stats")
+    st_bar = tk.Frame(t_stats, bg=CARD, padx=8, pady=6)
+    st_bar.pack(fill="x", pady=(0, 6))
+
+    def on_add_stat():
+        lib = state_cache["ov"].get("library") or []
+        if not lib:
+            return
+        e_map = {f"{l['title']} ({l['storefront']})": l["entry_id"] for l in lib}
+        open_form_dialog("Add Custom Stat", [
+            {"key": "entry", "label": "Game", "choices": list(e_map.keys())},
+            {"key": "player_name", "label": "Player Handle (optional)"},
+            {"key": "stat_label", "label": "Stat Label"},
+            {"key": "stat_value", "label": "Stat Value"},
+            {"key": "stat_unit", "label": "Unit (optional)"},
+            {"key": "category", "label": "Category", "value": "Gameplay"},
+        ], lambda v, d: api_action("POST", "/api/agent/stats/add", {
+            "entry_id": e_map[v["entry"]], "player_name": v["player_name"],
+            "stat_label": v["stat_label"], "stat_value": v["stat_value"],
+            "stat_unit": v["stat_unit"], "category": v["category"]
+        }))
+
+    def on_lookup_stat():
+        open_form_dialog("Online API Lookup", [
+            {"key": "player_name", "label": "Player Handle"},
+            {"key": "service", "label": "Service", "choices": ["auto", "roblox", "minecraft", "osrs", "chesscom", "lichess"], "value": "auto"},
+        ], lambda v, d: api_action("POST", "/api/agent/stats/lookup", {"player_name": v["player_name"], "service": v["service"], "save": True}, "Lookup complete!"))
+
+    def on_del_stat():
+        i = selected_idx(tr_stats)
+        if i >= 0 and i < len(state_cache["stats"]):
+            api_action("POST", f"/api/agent/stats/{state_cache['stats'][i]['stat_id']}/delete", {})
+
+    def on_add_watcher():
+        open_form_dialog("Add Stat Watcher", [
+            {"key": "game_title", "label": "Game Title (or *)", "value": "*"},
+            {"key": "stat_label", "label": "Stat Label"},
+            {"key": "source_type", "label": "Type", "choices": ["file_regex", "json_path", "ini_key", "http_json"], "value": "json_path"},
+            {"key": "source_target", "label": "File Path / URL"},
+            {"key": "extractor", "label": "Extractor"},
+        ], lambda v, d: api_action("POST", "/api/agent/stats/watcher/save", v))
+
+    def on_del_watcher():
+        i = selected_idx(tr_watchers)
+        if i >= 0 and i < len(state_cache["watchers"]):
+            api_action("POST", f"/api/agent/stats/watcher/{state_cache['watchers'][i]['watcher_id']}/delete", {})
+
+    tk.Button(st_bar, text="+ Add Stat", command=on_add_stat, bg=ACCENT, fg="#ffffff", relief="flat", padx=10, pady=4, font=("Segoe UI", 9, "bold")).pack(side="left", padx=4)
+    tk.Button(st_bar, text="Online Lookup", command=on_lookup_stat, bg=CARD2, fg="#ffffff", relief="flat", padx=10, pady=4).pack(side="left", padx=4)
+    tk.Button(st_bar, text="Delete Stat", command=on_del_stat, bg=CARD2, fg="#ffffff", relief="flat", padx=10, pady=4).pack(side="left", padx=4)
+    tk.Button(st_bar, text="+ Add Watcher", command=on_add_watcher, bg=CARD2, fg="#ffffff", relief="flat", padx=10, pady=4).pack(side="left", padx=4)
+    tk.Button(st_bar, text="Delete Watcher", command=on_del_watcher, bg=CARD2, fg="#ffffff", relief="flat", padx=10, pady=4).pack(side="left", padx=4)
+
+    st_split = tk.PanedWindow(t_stats, orient="vertical", bg=BG, sashwidth=6)
+    st_split.pack(fill="both", expand=True)
+    st_top = tk.Frame(st_split, bg=CARD, padx=8, pady=6)
+    tr_stats = make_tree(st_top, ("Game", "Player", "Category", "Stat", "Value", "Unit", "Source"))
+    st_bot = tk.Frame(st_split, bg=CARD, padx=8, pady=6)
+    tk.Label(st_bot, text="Automated Stat Watchers", bg=CARD, fg="#ffffff", font=("Segoe UI", 9, "bold"), anchor="w").pack(fill="x")
+    tr_watchers = make_tree(st_bot, ("Game", "Stat Label", "Type", "Target", "Extractor", "Category"))
+    st_split.add(st_top)
+    st_split.add(st_bot)
+
+    # 6. Catalog Tab
+    t_cat = tk.Frame(nb, bg=BG, padx=8, pady=8)
+    nb.add(t_cat, text="Catalog")
+    cat_bar = tk.Frame(t_cat, bg=CARD, padx=8, pady=6)
+    cat_bar.pack(fill="x", pady=(0, 6))
+    cat_sec = tk.StringVar(value="Games")
+    cat_q = tk.StringVar()
+    ttk.Combobox(cat_bar, textvariable=cat_sec, values=["Games", "Developers", "Genres", "Platforms"], state="readonly", width=13).pack(side="left", padx=4)
+    tk.Entry(cat_bar, textvariable=cat_q, bg=BG, fg="#ffffff", insertbackground="#ffffff", relief="flat", width=22).pack(side="left", padx=6, ipady=3)
+
+    def on_add_cat():
+        sec = cat_sec.get()
+        cat = state_cache["ov"].get("catalog") or {}
+        if sec == "Games":
+            devs = {d["name"]: d["dev_id"] for d in (cat.get("developers") or [])}
+            gens = {g["name"]: g["genre_id"] for g in (cat.get("genres") or [])}
+            if not devs or not gens:
+                return
+            open_form_dialog("Add Catalog Game", [
+                {"key": "title", "label": "Title"},
+                {"key": "release_year", "label": "Release Year", "value": "2026"},
+                {"key": "est_hours", "label": "Estimated Hours", "value": "20"},
+                {"key": "dev", "label": "Developer", "choices": list(devs.keys())},
+                {"key": "gen", "label": "Primary Genre", "choices": list(gens.keys())},
+            ], lambda v, d: api_action("POST", "/api/agent/catalog/game/save", {
+                "title": v["title"], "release_year": v["release_year"], "est_hours": v["est_hours"],
+                "game_type": "BASE", "dev_id": devs[v["dev"]], "primary_genre": gens[v["gen"]]
+            }))
+        else:
+            fields = [{"key": "name", "label": "Name"}]
+            if sec == "Developers":
+                fields.append({"key": "country", "label": "Country (optional)"})
+            elif sec == "Platforms":
+                fields.append({"key": "platform_type", "label": "Type", "choices": ["PC", "Console", "Handheld", "Mobile"], "value": "PC"})
+            open_form_dialog(f"Add {sec[:-1]}", fields, lambda v, d: api_action("POST", f"/api/agent/catalog/{sec.lower()}/save", v))
+
+    def on_del_cat():
+        i = selected_idx(tr_cat)
+        if i < 0 or i >= len(state_cache["cat"]):
+            return
+        item = state_cache["cat"][i]
+        sec = cat_sec.get()
+        if sec == "Games":
+            api_action("POST", f"/api/agent/catalog/game/{item['game_id']}/delete", {})
+        else:
+            pk = "dev_id" if sec == "Developers" else ("genre_id" if sec == "Genres" else "platform_id")
+            api_action("POST", f"/api/agent/catalog/{sec.lower()}/{item[pk]}/delete", {})
+
+    tk.Button(cat_bar, text="+ Add Item", command=on_add_cat, bg=ACCENT, fg="#ffffff", relief="flat", padx=10, pady=4, font=("Segoe UI", 9, "bold")).pack(side="left", padx=4)
+    tk.Button(cat_bar, text="Delete Selected", command=on_del_cat, bg=CARD2, fg="#ffffff", relief="flat", padx=10, pady=4).pack(side="left", padx=4)
+    tr_cat = make_tree(t_cat, ("Title", "Detail", "Extra", "Count"))
+
+    # 7. Friends & Peers Tab
+    t_friends = tk.Frame(nb, bg=BG, padx=8, pady=8)
+    nb.add(t_friends, text="Friends & Peers")
+    fr_bar = tk.Frame(t_friends, bg=CARD, padx=8, pady=6)
+    fr_bar.pack(fill="x", pady=(0, 6))
+    fr_q = tk.StringVar()
+    tk.Entry(fr_bar, textvariable=fr_q, bg=BG, fg="#ffffff", insertbackground="#ffffff", relief="flat", width=20).pack(side="left", padx=4, ipady=3)
+
+    def on_search_accounts():
+        dlg = tk.Toplevel(root)
+        dlg.title("Search GameVault Accounts")
+        dlg.configure(bg=BG)
+        dlg.geometry("620x400")
+        top = tk.Frame(dlg, bg=CARD, padx=8, pady=6)
+        top.pack(fill="x")
+        sq = tk.StringVar()
+        tk.Entry(top, textvariable=sq, bg=BG, fg="#ffffff", insertbackground="#ffffff", relief="flat", width=30).pack(side="left", padx=4, ipady=3)
+        found = []
+        tr_u = make_tree(dlg, ("ID", "Name", "Email", "Handles", "Games", "Tier"))
+
+        def run_s():
+            res = agent.api.request("GET", f"/api/agent/users/search?q={urllib.parse.quote(sq.get().strip())}")
+            found.clear()
+            rows = []
+            if res and res.get("ok"):
+                for u in (res.get("users") or []):
+                    found.append(u)
+                    rows.append((f"#{u['user_id']}", f"{u['first_name']} {u['last_name']}".strip(), u["email"], u.get("handles") or "", u.get("game_count", 0), "Founder" if u.get("has_founder_pass") else "Free"))
+            fill_tree(tr_u, rows)
+
+        def add_sel():
+            idx = selected_idx(tr_u)
+            if idx >= 0 and idx < len(found):
+                if api_action("POST", "/api/agent/friends/add", {"friend_user_id": found[idx]["user_id"]}, "Added friend!"):
+                    dlg.destroy()
+
+        tk.Button(top, text="Search", command=run_s, bg=ACCENT, fg="#ffffff", relief="flat", padx=10, pady=4).pack(side="left", padx=4)
+        tk.Button(top, text="+ Add Friend", command=add_sel, bg=CARD2, fg="#ffffff", relief="flat", padx=10, pady=4).pack(side="left", padx=4)
+        run_s()
+
+    def on_add_friend():
+        open_form_dialog("Add Friend", [
+            {"key": "email_or_handle", "label": "Friend Email, Name, or Handle"},
+            {"key": "nickname", "label": "Nickname (optional)"},
+        ], lambda v, d: api_action("POST", "/api/agent/friends/add", v))
+
+    def on_rm_friend():
+        i = selected_idx(tr_friends)
+        if i >= 0 and i < len(state_cache["friends"]):
+            api_action("POST", f"/api/agent/friends/remove/{state_cache['friends'][i]['user_id']}", {})
+
+    tk.Button(fr_bar, text="Search Accounts", command=on_search_accounts, bg=ACCENT, fg="#ffffff", relief="flat", padx=10, pady=4, font=("Segoe UI", 9, "bold")).pack(side="left", padx=4)
+    tk.Button(fr_bar, text="+ Add Friend", command=on_add_friend, bg=CARD2, fg="#ffffff", relief="flat", padx=10, pady=4).pack(side="left", padx=4)
+    tk.Button(fr_bar, text="Remove Friend", command=on_rm_friend, bg=CARD2, fg="#ffffff", relief="flat", padx=10, pady=4).pack(side="left", padx=4)
+
+    fr_split = tk.PanedWindow(t_friends, orient="vertical", bg=BG, sashwidth=6)
+    fr_split.pack(fill="both", expand=True)
+    fr_top = tk.Frame(fr_split, bg=CARD, padx=8, pady=6)
+    tr_friends = make_tree(fr_top, ("Friend", "Status", "Handles", "Games", "Total Hours"))
+    fr_bot = tk.Frame(fr_split, bg=CARD, padx=8, pady=6)
+    tk.Label(fr_bot, text="Detected Multiplayer Teammates", bg=CARD, fg="#ffffff", font=("Segoe UI", 9, "bold"), anchor="w").pack(fill="x")
+    tr_peers = make_tree(fr_bot, ("Teammate", "Game", "Store", "Source", "Matched User"))
+    fr_split.add(fr_top)
+    fr_split.add(fr_bot)
+
+    # 8. Account & PCs Tab
+    t_rigs = tk.Frame(nb, bg=BG, padx=8, pady=8)
+    nb.add(t_rigs, text="Account & PCs")
+    acct_card = tk.Frame(t_rigs, bg=CARD, padx=12, pady=10)
+    acct_card.pack(fill="x", pady=(0, 8))
+    lbl_acct = tk.Label(acct_card, text="", bg=CARD, fg=TEXT, font=("Segoe UI", 9), justify="left", anchor="w")
+    lbl_acct.pack(side="left", fill="x", expand=True)
+
+    def on_buy_founder():
+        res = agent.api.request("POST", "/api/agent/billing/checkout", {})
+        if res and res.get("ok") and res.get("checkout_url"):
+            webbrowser.open(res["checkout_url"])
+        else:
+            messagebox.showinfo("Founder's Pass", (res or {}).get("error") or "Checkout unavailable.", parent=root)
+
+    btn_buy_founder = tk.Button(acct_card, text="Buy Founder's Pass", command=on_buy_founder, bg=ACCENT, fg="#ffffff", relief="flat", padx=12, pady=5, font=("Segoe UI", 9, "bold"))
+    btn_buy_founder.pack(side="right", padx=4)
+    tr_rigs = make_tree(t_rigs, ("PC / Rig Name", "CPU", "GPU", "RAM", "Resolutions", "Sessions", "Status"))
+
+    # 9. Admin Tab (shown dynamically when is_admin)
+    t_admin = tk.Frame(nb, bg=BG, padx=8, pady=8)
+    adm_bar = tk.Frame(t_admin, bg=CARD, padx=8, pady=6)
+    adm_bar.pack(fill="x", pady=(0, 6))
+    adm_q = tk.StringVar()
+    tk.Label(adm_bar, text="Search Account:", bg=CARD, fg=MUTED, font=("Segoe UI", 9)).pack(side="left")
+    tk.Entry(adm_bar, textvariable=adm_q, bg=BG, fg="#ffffff", insertbackground="#ffffff", relief="flat", width=24).pack(side="left", padx=6, ipady=3)
+
+    def on_adm_toggle(field):
+        i = selected_idx(tr_admin)
+        if i < 0 or i >= len(state_cache["admin"]):
+            return
+        u = state_cache["admin"][i]
+        full = f"{u.get('first_name', '')} {u.get('last_name', '')}".strip()
+        if u.get("user_id") == 1 or full.lower() == "tyler matheny":
+            messagebox.showinfo("GameVault Admin", "Tyler Matheny is the protected owner account — Admin and Founder's Pass cannot be removed.", parent=root)
+            return
+        api_action("POST", f"/api/agent/admin/user/{u['user_id']}/entitlement", {"field": field})
+
+    tk.Button(adm_bar, text="Give / Revoke Founder Pass", command=lambda: on_adm_toggle("has_founder_pass"), bg=ACCENT, fg="#ffffff", relief="flat", padx=10, pady=4, font=("Segoe UI", 9, "bold")).pack(side="left", padx=4)
+    tk.Button(adm_bar, text="Make / Revoke Admin", command=lambda: on_adm_toggle("is_admin"), bg=CARD2, fg="#ffffff", relief="flat", padx=10, pady=4).pack(side="left", padx=4)
+    tr_admin = make_tree(t_admin, ("ID", "User", "Email", "Plan", "Admin", "Founder Pass", "Rigs", "Games"))
+    admin_tab_added = [False]
 
     def on_close():
         if agent.viewer_only:
@@ -1275,19 +1698,29 @@ def run_tk_companion(agent):
 
         if sn:
             ov = sn.get("overview") or {}
+            state_cache["ov"] = ov
             mon = sn.get("monitor") or {}
             online = sn.get("cloud_online", False)
             lsess = sn.get("local_session")
             act_devs = mon.get("active_devices") or []
-            other_devs = [d for d in act_devs if d.get("rig_name") != sn.get("rig_name")]
             rem_sess = mon.get("active_session") if mon.get("agent_online") else None
-            playing = bool(lsess or rem_sess or act_devs)
 
             lbl_cloud.config(
                 text="[REC] Recording Live" if lsess else ("[REMOTE LIVE] Active Device" if act_devs else ("[OK] Cloud Synced 24/7" if online else "[OFFLINE] Queueing")),
                 fg=ACCENT if lsess else (GREEN if online else RED),
             )
             lbl_meta.config(text=f"{sn.get('user_name')} | {sn.get('os_kind')} | Synced {sn.get('last_sync')} | Queue: {sn.get('pending_count', 0)}")
+
+            # Dashboard
+            dash = ov.get("dashboard") or {}
+            dash_vals["total"].config(text=str(dash.get("total_entries", 0)))
+            dash_vals["rate"].config(text=f"{float(dash.get('completion_rate') or 0):.1f}%")
+            dash_vals["rating"].config(text=f"{float(dash['avg_rating']):.1f}" if dash.get("avg_rating") else "-")
+            dash_vals["hours"].config(text=f"{float(dash.get('total_hours') or 0):.1f} h")
+            dash_vals["longest"].config(text=f"{float(dash.get('longest_played') or 0):.1f} h")
+            lbl_dash_sub.config(text=f"Playing: {dash.get('playing', 0)}  |  Backlog: {dash.get('backlog', 0)}  |  Completed: {dash.get('completed', 0)}  |  Dropped: {dash.get('dropped', 0)}")
+            fill_tree(tr_dash_genres, [(g.get("name"), g.get("games"), f"{float(g.get('hours') or 0):.1f} h") for g in (dash.get("genres") or [])])
+            fill_tree(tr_dash_top, [(clean_game_title(t.get("title")), t.get("status"), f"{float(t.get('hours_played') or 0):.1f} h", f"{float(t.get('completion_pct') or 0):.0f}%") for t in (dash.get("top_games") or [])])
 
             sp = mon.get("pc_specs") if (mon.get("pc_specs") or {}).get("rig_name") else sn.get("specs") or {}
             lbl_specs.config(text=f"Rig: {sp.get('rig_name', '-')}\nCPU: {sp.get('cpu_model', '-')}\nGPU: {sp.get('gpu_model', '-')}\nDriver/OS: {sp.get('driver_version', '-')}\nRAM: {sp.get('ram_gb', '-')} GB\nResolutions: {', '.join(sp.get('resolutions') or [])}")
@@ -1316,7 +1749,7 @@ def run_tk_companion(agent):
                 ad = act_devs[0]
                 lbl_banner.config(text=f"[REMOTE LIVE] Playing on {ad.get('rig_name')}", fg=GREEN)
                 lbl_title.config(text=clean_game_title(ad.get("game_title"), default="Game"))
-                lbl_sub.config(text=f"Active on {ad.get('rig_name')} ({ad.get('storefront', 'PC')}) - switch Tracked PC above for full view")
+                lbl_sub.config(text=f"Active on {ad.get('rig_name')} ({ad.get('storefront', 'PC')})")
                 kpi_vals["fps"].config(text=f"{float(ad.get('live_fps') or 0):.0f} / {float(ad.get('avg_fps') or 0):.1f}")
                 kpi_vals["cpu"].config(text=f"{float(ad.get('live_cpu') or 0):.0f}%")
                 kpi_vals["gpu"].config(text=f"{float(ad.get('live_gpu') or 0):.0f}%")
@@ -1326,7 +1759,7 @@ def run_tk_companion(agent):
                 ls = sn.get("local_snap") or {}
                 lbl_banner.config(text=f"[READY] {agent.os_kind} Monitor Standby (Always Recording)", fg=ACCENT)
                 lbl_title.config(text=f"Ready on {sn.get('rig_name')}")
-                lbl_sub.config(text="Launch any game on this computer or watch other connected PCs live in the table below.")
+                lbl_sub.config(text="Launch any game on this computer or watch other connected PCs live below.")
                 kpi_vals["fps"].config(text="Idle")
                 kpi_vals["cpu"].config(text=f"{float(ls.get('cpu', 0)):.0f}%")
                 kpi_vals["gpu"].config(text=f"{float(ls.get('gpu', 0)):.0f}%")
@@ -1334,6 +1767,7 @@ def run_tk_companion(agent):
                 kpi_vals["time"].config(text="Cloud Ready" if online else "Offline Queue")
 
             krigs = mon.get("known_rigs") or ov.get("rigs") or []
+            state_cache["rigs"] = ov.get("rigs") or []
             choices = ["Auto (Active / Latest PC)"] + [r["rig_name"] for r in krigs if r.get("rig_name")]
             cbo_rig["values"] = choices
             sel = mon.get("selected_rig") or "Auto (Active / Latest PC)"
@@ -1342,39 +1776,112 @@ def run_tk_companion(agent):
             elif pending_rig_until[1] in choices:
                 rig_var.set(pending_rig_until[1])
 
-            dev_rows = []
-            for r in krigs:
-                st = "PLAYING" if r.get("playing") else ("Online" if r.get("online") else "Standby")
-                dev_rows.append((
-                    r.get("rig_name", ""),
-                    st,
-                    clean_game_title(r.get("active_title"), default="-"),
-                    f"{float(r.get('live_fps') or 0):.0f}" if r.get("playing") else "-",
-                    f"{float(r.get('live_cpu') or 0):.0f}% / {float(r.get('live_gpu') or 0):.0f}%" if r.get("playing") else "-",
-                ))
-            fill_tree(tr_devices, dev_rows)
-
-            fill_tree(tr_lib, [
-                (clean_game_title(l.get("title")), l.get("status"), f"{float(l.get('hours_played') or 0):.1f} h",
-                 f"{float(l.get('completion_pct') or 0):.0f}%", l.get("storefront"), l.get("platform"),
-                 f"{l['rating']}/10" if l.get("rating") else "-")
-                for l in (ov.get("library") or [])
+            fill_tree(tr_devices, [
+                (r.get("rig_name", ""), "PLAYING" if r.get("playing") else ("Online" if r.get("online") else "Standby"),
+                 clean_game_title(r.get("active_title"), default="-"),
+                 f"{float(r.get('live_fps') or 0):.0f}" if r.get("playing") else "-",
+                 f"{float(r.get('live_cpu') or 0):.0f}% / {float(r.get('live_gpu') or 0):.0f}%" if r.get("playing") else "-")
+                for r in krigs
             ])
+
+            lq = lib_q.get().strip().lower()
+            lst = lib_st.get()
+            state_cache["lib"] = []
+            lib_rows = []
+            for l in (ov.get("library") or []):
+                t = clean_game_title(l.get("title"))
+                st = l.get("status")
+                if lq and lq not in t.lower():
+                    continue
+                if lst == "Unfinished" and st not in ("Backlog", "Playing"):
+                    continue
+                elif lst not in ("All Statuses", "Unfinished") and st != lst:
+                    continue
+                state_cache["lib"].append(l)
+                lib_rows.append((t, st, f"{float(l.get('hours_played') or 0):.1f} h", f"{float(l.get('completion_pct') or 0):.0f}%", l.get("storefront"), l.get("platform"), f"{l['rating']}/10" if l.get("rating") else "-"))
+            fill_tree(tr_lib, lib_rows)
+
             inst_list = mon.get("installed_games") if (mon.get("selected_rig") and mon.get("selected_rig") != sn.get("rig_name") and mon.get("installed_games")) else sn.get("installed") or []
             fill_tree(tr_inst, [(clean_game_title(i.get("title")), fix_mojibake(i.get("storefront") or ""), fix_mojibake(i.get("developer") or ""), i.get("exe"), i.get("game_version")) for i in inst_list])
+
+            state_cache["sess"] = ov.get("recent_sessions") or []
             fill_tree(tr_sess, [
                 (clean_game_title(s.get("title")), s.get("start_time"), f"{s.get('minutes')}m", f"{float(s.get('avg_fps') or 0):.1f}",
-                 f"{float(s.get('avg_cpu') or 0):.0f}%", f"{float(s.get('avg_gpu') or 0):.0f}%", s.get("peak_vram"),
-                 s.get("graphics_preset"), s.get("rig_name"))
-                for s in (ov.get("recent_sessions") or [])
+                 f"{float(s.get('avg_cpu') or 0):.0f}%", f"{float(s.get('avg_gpu') or 0):.0f}%", s.get("peak_vram"), s.get("graphics_preset"), s.get("rig_name"))
+                for s in state_cache["sess"]
             ])
-            fill_tree(tr_stats, [(clean_game_title(g.get("game_title")), fix_mojibake(g.get("player_name") or ""), g.get("category"), g.get("stat_label"), g.get("stat_value"), g.get("stat_unit")) for g in (ov.get("game_stats") or [])])
+            fill_tree(tr_perf, [
+                (p.get("rig_name"), clean_game_title(p.get("title")), p.get("sessions"), f"{float(p.get('fps') or 0):.1f}",
+                 f"{float(p.get('cpu') or 0):.1f}%", f"{float(p.get('gpu') or 0):.1f}%", f"{p.get('max_vram')} MB", p.get("verdict"))
+                for p in (ov.get("performance") or [])
+            ])
+
+            state_cache["stats"] = ov.get("game_stats") or []
+            fill_tree(tr_stats, [(clean_game_title(g.get("game_title")), fix_mojibake(g.get("player_name") or ""), g.get("category"), g.get("stat_label"), g.get("stat_value"), g.get("stat_unit"), g.get("source")) for g in state_cache["stats"]])
+            state_cache["watchers"] = ov.get("watchers") or []
+            fill_tree(tr_watchers, [(clean_game_title(w.get("game_title"), "*"), w.get("stat_label"), w.get("source_type"), w.get("source_target"), w.get("extractor"), w.get("category")) for w in state_cache["watchers"]])
+
+            cat = ov.get("catalog") or {}
+            sec = cat_sec.get()
+            cq = cat_q.get().strip().lower()
+            state_cache["cat"] = []
+            c_rows = []
+            for item in (cat.get(sec.lower()) or []):
+                nm = clean_game_title(item.get("title") or item.get("name") or "")
+                if cq and cq not in nm.lower():
+                    continue
+                state_cache["cat"].append(item)
+                if sec == "Games":
+                    c_rows.append((nm, item.get("game_type"), item.get("developer"), item.get("owners")))
+                else:
+                    c_rows.append((nm, item.get("country") or item.get("platform_type") or "Genre", "", item.get("games") or item.get("entries") or 0))
+            fill_tree(tr_cat, c_rows)
+
+            fq = fr_q.get().strip().lower()
+            state_cache["friends"] = []
+            f_rows = []
+            for f in (ov.get("friends") or []):
+                nm = f"{f.get('first_name','')} {f.get('last_name','')}".strip()
+                if fq and fq not in nm.lower() and fq not in (f.get("handles") or "").lower():
+                    continue
+                state_cache["friends"].append(f)
+                f_rows.append((nm, f.get("status"), f.get("handles") or "", f.get("entries_count"), f"{float(f.get('hours_total') or 0):.1f} h"))
+            fill_tree(tr_friends, f_rows)
+            fill_tree(tr_peers, [(p.get("peer_name"), clean_game_title(p.get("game_title")), p.get("storefront"), p.get("peer_source"), p.get("matched_name") or "-") for p in (ov.get("peers") or [])])
+
+            usr = ov.get("user") or {}
+            is_adm = bool(usr.get("is_admin"))
+            has_fnd = bool(usr.get("has_founder_pass"))
+            lbl_acct.config(text=f"Signed in as: {sn.get('user_name')}  |  Email: {usr.get('email', '-')}\nServer: {sn.get('server_url')}  |  Plan: {'Founder Pass' if has_fnd else 'Free'}")
+            if has_fnd:
+                btn_buy_founder.pack_forget()
+            elif not btn_buy_founder.winfo_ismapped():
+                btn_buy_founder.pack(side="right", padx=4)
+
             fill_tree(tr_rigs, [
                 (r.get("rig_name"), r.get("cpu_model"), r.get("gpu_model"), f"{r.get('ram_gb')} GB", r.get("res"), r.get("sessions"),
                  f"PLAYING: {clean_game_title(r.get('active_title'))}" if r.get("playing") else ("Online" if r.get("online") else "Offline"))
                 for r in krigs
             ])
-            fill_tree(tr_friends, [(f"{f.get('first_name','')} {f.get('last_name','')}".strip(), f.get("status"), f.get("entries_count"), f"{float(f.get('hours_total') or 0):.1f} h") for f in (ov.get("friends") or [])])
+
+            if is_adm and not admin_tab_added[0]:
+                nb.add(t_admin, text="Admin")
+                admin_tab_added[0] = True
+            elif not is_adm and admin_tab_added[0]:
+                nb.forget(t_admin)
+                admin_tab_added[0] = False
+
+            if is_adm:
+                aq = adm_q.get().strip().lower()
+                state_cache["admin"] = []
+                a_rows = []
+                for au in (ov.get("admin_users") or []):
+                    nm = f"{au.get('first_name','')} {au.get('last_name','')}".strip()
+                    if aq and aq not in nm.lower() and aq not in (au.get("email") or "").lower() and aq not in f"#{au.get('user_id')}":
+                        continue
+                    state_cache["admin"].append(au)
+                    a_rows.append((f"#{au['user_id']}", nm, au.get("email"), "Founder" if au.get("has_founder_pass") else "Free", "Yes" if au.get("is_admin") else "No", "Unlocked" if au.get("has_founder_pass") else "Locked", au.get("rigs", 0), au.get("entries", 0)))
+                fill_tree(tr_admin, a_rows)
 
         root.after(750, tick)
 
