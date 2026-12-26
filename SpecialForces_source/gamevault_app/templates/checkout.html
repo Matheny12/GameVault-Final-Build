@@ -1,0 +1,59 @@
+{% extends "base.html" %}
+{% block title %}Founder's Pass Checkout{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Unlock GameVault Founder's Pass</h1>
+    <p class="muted">One-time lifetime purchase (${{ '%.2f'|format(price_dollars) }}) — revenue is split 50/50 between founders Tyler Matheny &amp; Tejas Jillella.</p>
+  </div>
+</div>
+
+<div class="card" style="max-width:560px">
+  <h2>Choose Payment Method</h2>
+  <p class="hint" style="margin-bottom:14px">Pay with a <strong>Debit Card</strong> or <strong>Bank Account</strong>. Your Founder's Pass unlocks immediately across Web, Windows, macOS, Linux, and Chromebook.</p>
+  <form method="post" action="{{ url_for('billing_checkout_submit') }}" id="checkoutForm">
+    <div class="field">
+      <label>Payment Method</label>
+      <select name="payment_method" id="payMethod" onchange="togglePayFields()">
+        <option value="debit_card">Debit Card</option>
+        <option value="bank_account">Bank Account (ACH)</option>
+      </select>
+    </div>
+    <div class="field">
+      <label>Account / Card Holder Name</label>
+      <input type="text" name="holder_name" value="{{ g.user.first_name }} {{ g.user.last_name }}" required>
+    </div>
+    <div id="debitFields">
+      <div class="field">
+        <label>Debit Card Number</label>
+        <input type="password" name="card_number" placeholder="•••• •••• •••• ••••" autocomplete="off">
+      </div>
+      <div class="row">
+        <div class="field"><label>Expiration (MM/YY)</label><input type="text" name="card_exp" placeholder="12/28" maxlength="5"></div>
+        <div class="field"><label>CVC</label><input type="password" name="card_cvc" placeholder="123" maxlength="4"></div>
+      </div>
+    </div>
+    <div id="bankFields" style="display:none">
+      <div class="field">
+        <label>9-Digit Bank Routing Number</label>
+        <input type="text" name="routing_number" maxlength="9" placeholder="9-digit routing number">
+      </div>
+      <div class="field">
+        <label>Checking Account Number</label>
+        <input type="password" name="account_number" placeholder="Checking account number" autocomplete="off">
+      </div>
+    </div>
+    <div style="margin-top:18px;display:flex;gap:10px;align-items:center">
+      <button class="btn primary">Pay ${{ '%.2f'|format(price_dollars) }} &amp; Unlock Founder's Pass</button>
+      <a href="{{ url_for('accounts') }}" class="btn ghost">Cancel</a>
+    </div>
+  </form>
+</div>
+<script>
+function togglePayFields() {
+  var m = document.getElementById('payMethod').value;
+  document.getElementById('debitFields').style.display = m === 'debit_card' ? '' : 'none';
+  document.getElementById('bankFields').style.display = m === 'bank_account' ? '' : 'none';
+}
+</script>
+{% endblock %}

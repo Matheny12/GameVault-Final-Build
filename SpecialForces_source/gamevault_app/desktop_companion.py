@@ -1375,8 +1375,28 @@ def run_tk_companion(agent):
         if messagebox.askyesno("Remove", f"Remove '{item['title']}' and its sessions?", parent=root):
             api_action("POST", f"/api/agent/library/{item['entry_id']}/delete", {})
 
+    def on_detail_lib():
+        i = selected_idx(tr_lib)
+        if i < 0 or i >= len(state_cache["lib"]):
+            return
+        eid = state_cache["lib"][i]["entry_id"]
+        res = agent.api.request("GET", f"/api/agent/library/{eid}")
+        if not res or not res.get("ok"):
+            return
+        ent = res.get("entry") or {}
+        dlg = tk.Toplevel(root)
+        dlg.title(f"{ent.get('title', 'Game')} — Details")
+        dlg.configure(bg=BG)
+        dlg.geometry("720x460")
+        hdr = tk.Label(dlg, bg=CARD, fg=TEXT, font=("Segoe UI", 9), justify="left", anchor="w", padx=12, pady=10,
+                       text=f"{ent.get('title')} ({ent.get('developer')}, {ent.get('release_year')}) | {ent.get('platform')} • {ent.get('storefront')}\nStatus: {ent.get('status')} | Played: {float(ent.get('hours_played') or 0):.1f}h / {float(ent.get('est_hours') or 0):.1f}h ({float(ent.get('completion_pct') or 0):.0f}%)")
+        hdr.pack(fill="x", padx=8, pady=8)
+        tr_d = make_tree(dlg, ("#", "Started", "Min", "FPS", "CPU%", "GPU%", "VRAM", "Preset", "Rig"))
+        fill_tree(tr_d, [(s.get("session_num"), s.get("start_time"), s.get("minutes"), f"{float(s.get('avg_fps') or 0):.1f}", f"{float(s.get('avg_cpu') or 0):.0f}%", f"{float(s.get('avg_gpu') or 0):.0f}%", s.get("peak_vram"), s.get("graphics_preset"), s.get("rig_name")) for s in (res.get("sessions") or [])])
+
     tk.Button(lib_bar, text="+ Add to Library", command=on_add_lib, bg=ACCENT, fg="#ffffff", relief="flat", padx=10, pady=4, font=("Segoe UI", 9, "bold")).pack(side="left", padx=4)
     tk.Button(lib_bar, text="Edit Status/Rating", command=on_edit_lib, bg=CARD2, fg="#ffffff", relief="flat", padx=10, pady=4).pack(side="left", padx=4)
+    tk.Button(lib_bar, text="Details", command=on_detail_lib, bg=CARD2, fg="#ffffff", relief="flat", padx=10, pady=4).pack(side="left", padx=4)
     tk.Button(lib_bar, text="Remove", command=on_del_lib, bg=CARD2, fg="#ffffff", relief="flat", padx=10, pady=4).pack(side="left", padx=4)
 
     lib_split = tk.PanedWindow(t_lib, orient="vertical", bg=BG, sashwidth=6)
@@ -1610,9 +1630,48 @@ def run_tk_companion(agent):
         if i >= 0 and i < len(state_cache["friends"]):
             api_action("POST", f"/api/agent/friends/remove/{state_cache['friends'][i]['user_id']}", {})
 
+    def on_view_accept_friend():
+        i = selected_idx(tr_friends)
+        if i < 0 or i >= len(state_cache["friends"]):
+            return
+        fr = state_cache["friends"][i]
+        fid = fr["user_id"]
+        if fr.get("direction") == "incoming":
+            api_action("POST", "/api/agent/friends/add", {"friend_user_id": fid}, "Friend request accepted!")
+            return
+        res = agent.api.request("GET", f"/api/agent/friends/{fid}")
+        if not res or not res.get("ok"):
+            return
+        fobj = res.get("friend") or {}
+        dlg = tk.Toplevel(root)
+        dlg.title(f"{fobj.get('first_name','')} {fobj.get('last_name','')} — Library")
+        dlg.configure(bg=BG)
+        dlg.geometry("640x420")
+        tr_fl = make_tree(dlg, ("Title", "Status", "Hours", "Done", "Platform", "Store"))
+        fill_tree(tr_fl, [(l.get("title"), l.get("status"), f"{float(l.get('hours_played') or 0):.1f} h", f"{float(l.get('completion_pct') or 0):.0f}%", l.get("platform"), l.get("storefront")) for l in (res.get("library") or [])])
+
+    def on_tag_peer():
+        lib = state_cache["ov"].get("library") or []
+        if not lib:
+            return
+        e_map = {l["title"]: l["entry_id"] for l in lib}
+        open_form_dialog("Tag Teammate", [
+            {"key": "entry", "label": "Game", "choices": list(e_map.keys())},
+            {"key": "peer_name", "label": "Teammate Username"},
+            {"key": "peer_source", "label": "Source", "value": "Manual"},
+        ], lambda v, d: api_action("POST", "/api/agent/friends/peer/add", {"entry_id": e_map[v["entry"]], "peer_name": v["peer_name"], "peer_source": v["peer_source"]}))
+
+    def on_rm_peer():
+        i = selected_idx(tr_peers)
+        if i >= 0 and i < len(state_cache["peers"]):
+            api_action("POST", f"/api/agent/friends/peer/{state_cache['peers'][i]['peer_id']}/delete", {})
+
     tk.Button(fr_bar, text="Search Accounts", command=on_search_accounts, bg=ACCENT, fg="#ffffff", relief="flat", padx=10, pady=4, font=("Segoe UI", 9, "bold")).pack(side="left", padx=4)
     tk.Button(fr_bar, text="+ Add Friend", command=on_add_friend, bg=CARD2, fg="#ffffff", relief="flat", padx=10, pady=4).pack(side="left", padx=4)
+    tk.Button(fr_bar, text="View / Accept", command=on_view_accept_friend, bg=CARD2, fg="#ffffff", relief="flat", padx=10, pady=4).pack(side="left", padx=4)
     tk.Button(fr_bar, text="Remove Friend", command=on_rm_friend, bg=CARD2, fg="#ffffff", relief="flat", padx=10, pady=4).pack(side="left", padx=4)
+    tk.Button(fr_bar, text="+ Tag Teammate", command=on_tag_peer, bg=CARD2, fg="#ffffff", relief="flat", padx=10, pady=4).pack(side="left", padx=4)
+    tk.Button(fr_bar, text="Remove Peer", command=on_rm_peer, bg=CARD2, fg="#ffffff", relief="flat", padx=10, pady=4).pack(side="left", padx=4)
 
     fr_split = tk.PanedWindow(t_friends, orient="vertical", bg=BG, sashwidth=6)
     fr_split.pack(fill="both", expand=True)
@@ -1639,9 +1698,94 @@ def run_tk_companion(agent):
         else:
             messagebox.showinfo("Founder's Pass", (res or {}).get("error") or "Checkout unavailable.", parent=root)
 
+    def on_edit_profile():
+        usr = state_cache["ov"].get("user") or {}
+        open_form_dialog("Edit Profile", [
+            {"key": "first_name", "label": "First Name", "value": usr.get("first_name", "")},
+            {"key": "last_name", "label": "Last Name", "value": usr.get("last_name", "")},
+            {"key": "email", "label": "Email", "value": usr.get("email", "")},
+        ], lambda v, d: api_action("POST", "/api/agent/account/profile", v, "Profile updated."))
+
+    def on_change_pw():
+        open_form_dialog("Change Password", [
+            {"key": "current_password", "label": "Current Password", "password": True},
+            {"key": "new_password", "label": "New Password (min 6 chars)", "password": True},
+        ], lambda v, d: api_action("POST", "/api/agent/account/password", v, "Password updated."))
+
+    def on_add_rig():
+        open_form_dialog("Add Hardware Rig", [
+            {"key": "rig_name", "label": "Rig Name"},
+            {"key": "cpu_model", "label": "CPU Model"},
+            {"key": "gpu_model", "label": "GPU Model"},
+            {"key": "ram_gb", "label": "RAM (GB)", "value": "16"},
+            {"key": "res", "label": "Resolutions (comma-separated)", "value": "1080p,1440p"},
+        ], lambda v, d: api_action("POST", "/api/agent/account/rig/save", {
+            "rig_name": v["rig_name"], "cpu_model": v["cpu_model"], "gpu_model": v["gpu_model"],
+            "ram_gb": v["ram_gb"], "resolutions": [x.strip() for x in v["res"].split(",") if x.strip()]
+        }))
+
+    def on_del_rig():
+        i = selected_idx(tr_rigs)
+        if i >= 0 and i < len(state_cache["rigs"]):
+            api_action("POST", f"/api/agent/account/rig/{state_cache['rigs'][i]['rig_id']}/delete", {})
+
+    def on_add_id():
+        open_form_dialog("Link Player Identity", [
+            {"key": "platform_name", "label": "Platform", "value": "Steam"},
+            {"key": "player_name", "label": "Player Handle"},
+            {"key": "external_id", "label": "External ID (optional)"},
+        ], lambda v, d: api_action("POST", "/api/agent/account/identity/save", v))
+
+    def on_del_id():
+        i = selected_idx(tr_ids)
+        if i >= 0 and i < len(state_cache["ids"]):
+            api_action("POST", f"/api/agent/account/identity/{state_cache['ids'][i]['identity_id']}/delete", {})
+
+    def on_add_rule():
+        open_form_dialog("Add Custom Process Rule", [
+            {"key": "exe", "label": "Executable (e.g. game.exe)"},
+            {"key": "window_match", "label": "Window Match (optional)"},
+            {"key": "title", "label": "Game Title"},
+            {"key": "developer", "label": "Developer (optional)"},
+            {"key": "genre", "label": "Genre", "value": "Action"},
+        ], lambda v, d: api_action("POST", "/api/agent/rules/save", v))
+
+    def on_del_rule():
+        i = selected_idx(tr_rules)
+        if i >= 0 and i < len(state_cache["rules"]):
+            api_action("POST", f"/api/agent/rules/{state_cache['rules'][i]['id']}/delete", {})
+
     btn_buy_founder = tk.Button(acct_card, text="Buy Founder's Pass", command=on_buy_founder, bg=ACCENT, fg="#ffffff", relief="flat", padx=12, pady=5, font=("Segoe UI", 9, "bold"))
     btn_buy_founder.pack(side="right", padx=4)
-    tr_rigs = make_tree(t_rigs, ("PC / Rig Name", "CPU", "GPU", "RAM", "Resolutions", "Sessions", "Status"))
+    tk.Button(acct_card, text="Edit Profile", command=on_edit_profile, bg=CARD2, fg="#ffffff", relief="flat", padx=10, pady=5).pack(side="right", padx=4)
+    tk.Button(acct_card, text="Change Password", command=on_change_pw, bg=CARD2, fg="#ffffff", relief="flat", padx=10, pady=5).pack(side="right", padx=4)
+
+    sub_acct = ttk.Notebook(t_rigs)
+    sub_acct.pack(fill="both", expand=True)
+    sa_rigs = tk.Frame(sub_acct, bg=BG, padx=6, pady=6)
+    sub_acct.add(sa_rigs, text="Hardware Rigs")
+    rb = tk.Frame(sa_rigs, bg=CARD, padx=6, pady=4); rb.pack(fill="x")
+    tk.Button(rb, text="+ Add Rig", command=on_add_rig, bg=ACCENT, fg="#ffffff", relief="flat", padx=8, pady=3).pack(side="left", padx=3)
+    tk.Button(rb, text="Delete Rig", command=on_del_rig, bg=CARD2, fg="#ffffff", relief="flat", padx=8, pady=3).pack(side="left", padx=3)
+    tr_rigs = make_tree(sa_rigs, ("PC / Rig Name", "CPU", "GPU", "RAM", "Resolutions", "Sessions", "Status"))
+
+    sa_ids = tk.Frame(sub_acct, bg=BG, padx=6, pady=6)
+    sub_acct.add(sa_ids, text="Player Identities")
+    ib = tk.Frame(sa_ids, bg=CARD, padx=6, pady=4); ib.pack(fill="x")
+    tk.Button(ib, text="+ Link Handle", command=on_add_id, bg=ACCENT, fg="#ffffff", relief="flat", padx=8, pady=3).pack(side="left", padx=3)
+    tk.Button(ib, text="Remove Handle", command=on_del_id, bg=CARD2, fg="#ffffff", relief="flat", padx=8, pady=3).pack(side="left", padx=3)
+    tr_ids = make_tree(sa_ids, ("Platform", "Player Name", "External ID", "Source"))
+
+    sa_rules = tk.Frame(sub_acct, bg=BG, padx=6, pady=6)
+    sub_acct.add(sa_rules, text="Custom Rules")
+    rub = tk.Frame(sa_rules, bg=CARD, padx=6, pady=4); rub.pack(fill="x")
+    tk.Button(rub, text="+ Add Rule", command=on_add_rule, bg=ACCENT, fg="#ffffff", relief="flat", padx=8, pady=3).pack(side="left", padx=3)
+    tk.Button(rub, text="Delete Rule", command=on_del_rule, bg=CARD2, fg="#ffffff", relief="flat", padx=8, pady=3).pack(side="left", padx=3)
+    tr_rules = make_tree(sa_rules, ("Executable", "Window Match", "Title", "Developer", "Genre", "Preset"))
+
+    sa_logins = tk.Frame(sub_acct, bg=BG, padx=6, pady=6)
+    sub_acct.add(sa_logins, text="Login History")
+    tr_logins = make_tree(sa_logins, ("Timestamp", "PC / Rig", "Active"))
 
     # 9. Admin Tab (shown dynamically when is_admin)
     t_admin = tk.Frame(nb, bg=BG, padx=8, pady=8)
@@ -1662,8 +1806,25 @@ def run_tk_companion(agent):
             return
         api_action("POST", f"/api/agent/admin/user/{u['user_id']}/entitlement", {"field": field})
 
+    def on_adm_bank():
+        open_form_dialog("Connect Bank Account or Debit Card", [
+            {"key": "method_type", "label": "Method", "choices": ["bank_account", "debit_card"], "value": "bank_account"},
+            {"key": "account_holder", "label": "Holder Name", "value": "Tyler Matheny"},
+            {"key": "institution_name", "label": "Bank / Card Name (e.g. Chase, Visa Debit)"},
+            {"key": "account_or_card_number", "label": "Account or Card Number", "password": True},
+            {"key": "detail_hint", "label": "Routing # or Exp (MM/YY)"},
+        ], lambda v, d: api_action("POST", "/api/agent/admin/bank/connect", v, "Payout method connected!"))
+
+    def on_adm_payout():
+        if messagebox.askyesno("Confirm Payout", "Pull your available 50% share to your connected Bank Account or Debit Card?", parent=root):
+            api_action("POST", "/api/agent/admin/payout", {}, "Your 50% share payout was submitted!")
+
     tk.Button(adm_bar, text="Give / Revoke Founder Pass", command=lambda: on_adm_toggle("has_founder_pass"), bg=ACCENT, fg="#ffffff", relief="flat", padx=10, pady=4, font=("Segoe UI", 9, "bold")).pack(side="left", padx=4)
     tk.Button(adm_bar, text="Make / Revoke Admin", command=lambda: on_adm_toggle("is_admin"), bg=CARD2, fg="#ffffff", relief="flat", padx=10, pady=4).pack(side="left", padx=4)
+    tk.Button(adm_bar, text="Connect Bank / Debit", command=on_adm_bank, bg=CARD2, fg="#ffffff", relief="flat", padx=10, pady=4).pack(side="left", padx=4)
+    tk.Button(adm_bar, text="Pull My 50% Share", command=on_adm_payout, bg=ACCENT, fg="#ffffff", relief="flat", padx=10, pady=4, font=("Segoe UI", 9, "bold")).pack(side="left", padx=4)
+    lbl_adm_bill = tk.Label(t_admin, text="", bg=CARD, fg=TEXT, font=("Segoe UI", 9, "bold"), anchor="w", padx=10, pady=6)
+    lbl_adm_bill.pack(fill="x", pady=(0, 6))
     tr_admin = make_tree(t_admin, ("ID", "User", "Email", "Plan", "Admin", "Founder Pass", "Rigs", "Games"))
     admin_tab_added = [False]
 
@@ -1847,7 +2008,8 @@ def run_tk_companion(agent):
                 state_cache["friends"].append(f)
                 f_rows.append((nm, f.get("status"), f.get("handles") or "", f.get("entries_count"), f"{float(f.get('hours_total') or 0):.1f} h"))
             fill_tree(tr_friends, f_rows)
-            fill_tree(tr_peers, [(p.get("peer_name"), clean_game_title(p.get("game_title")), p.get("storefront"), p.get("peer_source"), p.get("matched_name") or "-") for p in (ov.get("peers") or [])])
+            state_cache["peers"] = ov.get("peers") or []
+            fill_tree(tr_peers, [(p.get("peer_name"), clean_game_title(p.get("game_title")), p.get("storefront"), p.get("peer_source"), p.get("matched_name") or "-") for p in state_cache["peers"]])
 
             usr = ov.get("user") or {}
             is_adm = bool(usr.get("is_admin"))
@@ -1863,6 +2025,11 @@ def run_tk_companion(agent):
                  f"PLAYING: {clean_game_title(r.get('active_title'))}" if r.get("playing") else ("Online" if r.get("online") else "Offline"))
                 for r in krigs
             ])
+            state_cache["ids"] = ov.get("identities") or []
+            fill_tree(tr_ids, [(i.get("platform_name"), i.get("player_name"), i.get("external_id") or "", i.get("source")) for i in state_cache["ids"]])
+            state_cache["rules"] = mon.get("custom_rules") or []
+            fill_tree(tr_rules, [(r.get("exe"), r.get("window_match") or "", r.get("title"), r.get("developer") or "", r.get("genre") or "", r.get("graphics_preset") or "") for r in state_cache["rules"]])
+            fill_tree(tr_logins, [(lg.get("logged_in_at"), lg.get("rig_name") or "", "Active" if lg.get("is_active") else "Ended") for lg in (ov.get("logins") or [])])
 
             if is_adm and not admin_tab_added[0]:
                 nb.add(t_admin, text="Admin")
@@ -1872,6 +2039,10 @@ def run_tk_companion(agent):
                 admin_tab_added[0] = False
 
             if is_adm:
+                ab = ov.get("admin_billing") or {}
+                bk = ab.get("my_method") or {}
+                btxt = f"{bk.get('institution_name')} (•••• {bk.get('last4')})" if bk else "No payout method"
+                lbl_adm_bill.config(text=f"Sales: {ab.get('sales_count', 0)}  |  Gross: ${float(ab.get('gross_dollars') or 0):.2f}  |  Tyler 50%: ${float(ab.get('tyler_avail_dollars') or 0):.2f}  |  Tejas 50%: ${float(ab.get('tejas_avail_dollars') or 0):.2f}  |  Method: {btxt}")
                 aq = adm_q.get().strip().lower()
                 state_cache["admin"] = []
                 a_rows = []

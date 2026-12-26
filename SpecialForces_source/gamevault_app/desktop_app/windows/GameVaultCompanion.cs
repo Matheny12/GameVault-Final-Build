@@ -3038,6 +3038,7 @@ namespace GameVaultCompanion
         private TabControl _tabs;
         private TabPage _tAdmin;
         private TextBox _txtAdminSearch;
+        private Label _lblAdminBilling;
         private DataGridView _dgAdminUsers;
         private readonly List<Dictionary<string, object>> _adminUserItems = new List<Dictionary<string, object>>();
         private bool _isAdmin = false;
@@ -3461,14 +3462,21 @@ namespace GameVaultCompanion
             btnAdmFounder.Click += delegate { ToggleAdminEntitlement("has_founder_pass"); };
             var btnAdmRole = GvDarkTheme.MakeBtn("Make / Revoke Admin", false);
             btnAdmRole.Click += delegate { ToggleAdminEntitlement("is_admin"); };
+            var btnAdmBank = GvDarkTheme.MakeBtn("Connect Bank / Debit", false);
+            btnAdmBank.Click += delegate { ShowConnectBankDialog(); };
+            var btnAdmPayout = GvDarkTheme.MakeBtn("Pull My 50% Share", true);
+            btnAdmPayout.Click += delegate { PullAdminPayout(); };
             admBar.Controls.AddRange(new Control[] {
                 new Label { Text = "Search Account:", AutoSize = true, ForeColor = GvDarkTheme.Muted, Margin = new Padding(0, 7, 4, 0) },
-                _txtAdminSearch, btnAdmFounder, btnAdmRole
+                _txtAdminSearch, btnAdmFounder, btnAdmRole, btnAdmBank, btnAdmPayout
             });
+            var admBillCard = MakeCardPanel(8); admBillCard.Dock = DockStyle.Top; admBillCard.Height = 46;
+            _lblAdminBilling = new Label { Dock = DockStyle.Fill, ForeColor = GvDarkTheme.Text, Font = new Font("Segoe UI", 8.5f, FontStyle.Bold), Text = "Revenue & Bank Payouts: Loading..." };
+            admBillCard.Controls.Add(_lblAdminBilling);
             var admCard = MakeCardPanel(8); admCard.Dock = DockStyle.Fill;
             _dgAdminUsers = GvDarkTheme.MakeGrid(new string[] { "ID", "User", "Email", "Plan", "Admin", "Founder Pass", "Rigs", "Games" }, new int[] { 6, 18, 24, 10, 10, 14, 9, 9 });
             admCard.Controls.Add(_dgAdminUsers);
-            _tAdmin.Controls.AddRange(new Control[] { admCard, admBar });
+            _tAdmin.Controls.AddRange(new Control[] { admCard, admBillCard, admBar });
 
             _tabs.TabPages.AddRange(new TabPage[] { tDash, tLive, tLib, tSess, tStats, tCat, tFriends, tRigs });
             _tabs.SelectedTab = tLive;
@@ -3666,7 +3674,19 @@ namespace GameVaultCompanion
                 else if (!_isAdmin && _tabs.TabPages.Contains(_tAdmin)) _tabs.TabPages.Remove(_tAdmin);
             }
 
-            if (_isAdmin) RefreshAdminUsersGrid();
+            if (_isAdmin)
+            {
+                var ab = GvJson.Dict(ov, "admin_billing");
+                if (ab != null && _lblAdminBilling != null)
+                {
+                    var bk = GvJson.Dict(ab, "my_method");
+                    string bankTxt = bk != null ? string.Format("{0} (•••• {1})", GvJson.Str(bk, "institution_name"), GvJson.Str(bk, "last4")) : "No payout method";
+                    _lblAdminBilling.Text = string.Format("Sales: {0}  |  Gross: ${1:0.00}  |  Tyler 50%: ${2:0.00}  |  Tejas 50%: ${3:0.00}  |  Your Method: {4}",
+                        GvJson.Int(ab, "sales_count", 0), GvJson.Dbl(ab, "gross_dollars", 0),
+                        GvJson.Dbl(ab, "tyler_avail_dollars", 0), GvJson.Dbl(ab, "tejas_avail_dollars", 0), bankTxt);
+                }
+                RefreshAdminUsersGrid();
+            }
 
             _rigItems.Clear();
             foreach (object ro in GvJson.Arr(ov, "rigs"))
@@ -4434,6 +4454,38 @@ namespace GameVaultCompanion
                 return;
             }
             ApiAction("POST", "/api/agent/admin/user/" + targetId + "/entitlement", new Dictionary<string, object> { { "field", field } }, null);
+        }
+
+        private void ShowConnectBankDialog()
+        {
+            using (var dlg = GvModal.CreateDialog("Connect Bank Account or Debit Card", 430, 360))
+            {
+                int y = 14;
+                var cbType = GvModal.AddComboRow(dlg, ref y, "Payout Method Type", new string[] { "bank_account", "debit_card" }, "bank_account");
+                var tbHolder = GvModal.AddTextRow(dlg, ref y, "Holder Name", _bridge.UserName);
+                var tbInst = GvModal.AddTextRow(dlg, ref y, "Bank / Card Name (e.g. Chase, Visa Debit)", "");
+                var tbAcct = GvModal.AddTextRow(dlg, ref y, "Account or Debit Card Number", "", true);
+                var tbHint = GvModal.AddTextRow(dlg, ref y, "Routing # or Exp (MM/YY)", "");
+                var okBtn = GvDarkTheme.MakeBtn("Connect Method", true); okBtn.Left = 260; okBtn.Top = y + 6;
+                okBtn.Click += delegate
+                {
+                    if (ApiAction("POST", "/api/agent/admin/bank/connect", new Dictionary<string, object> {
+                        { "method_type", cbType.SelectedItem.ToString() },
+                        { "account_holder", tbHolder.Text.Trim() },
+                        { "institution_name", tbInst.Text.Trim() },
+                        { "account_or_card_number", tbAcct.Text.Trim() },
+                        { "detail_hint", tbHint.Text.Trim() }
+                    }, "Payout method connected!")) dlg.Close();
+                };
+                dlg.Controls.Add(okBtn);
+                dlg.ShowDialog(this);
+            }
+        }
+
+        private void PullAdminPayout()
+        {
+            if (MessageBox.Show(this, "Pull your available 50% share to your connected Bank Account or Debit Card?", "Confirm Payout", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
+            ApiAction("POST", "/api/agent/admin/payout", new Dictionary<string, object>(), "Your 50% share payout was submitted!");
         }
 
         private void RefreshAdminUsersGrid()

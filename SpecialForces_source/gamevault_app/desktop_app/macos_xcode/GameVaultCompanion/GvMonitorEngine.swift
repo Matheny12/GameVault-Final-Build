@@ -166,6 +166,10 @@ final class GvMonitorEngine: ObservableObject {
         }
     }
 
+    func getRequest(_ path: String) async -> [String: Any]? {
+        return await api.request(method: "GET", path: path)
+    }
+
     func postAction(_ path: String, body: [String: Any]) async -> (Bool, String?) {
         let res = await api.request(method: "POST", path: path, body: body)
         if (res?["ok"] as? Bool) == true {

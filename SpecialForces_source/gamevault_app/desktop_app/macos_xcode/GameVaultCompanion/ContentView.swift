@@ -14,13 +14,56 @@ enum GvTab: String, CaseIterable, Identifiable {
     var id: String { rawValue }
 }
 
+enum GvActiveSheet: Identifiable {
+    case signIn
+    case addLibrary
+    case editLibrary([String: Any])
+    case logSession
+    case addStat
+    case lookupStat
+    case addWatcher
+    case addCatalog(String)
+    case searchAccounts
+    case addFriend
+    case addPeer
+    case editProfile
+    case changePassword
+    case addRig
+    case addIdentity
+    case addRule
+    case connectBank
+
+    var id: String {
+        switch self {
+        case .signIn: return "signIn"
+        case .addLibrary: return "addLibrary"
+        case .editLibrary(let d): return "editLib_\(d["entry_id"] as? Int ?? 0)"
+        case .logSession: return "logSession"
+        case .addStat: return "addStat"
+        case .lookupStat: return "lookupStat"
+        case .addWatcher: return "addWatcher"
+        case .addCatalog(let s): return "addCat_\(s)"
+        case .searchAccounts: return "searchAccounts"
+        case .addFriend: return "addFriend"
+        case .addPeer: return "addPeer"
+        case .editProfile: return "editProfile"
+        case .changePassword: return "changePassword"
+        case .addRig: return "addRig"
+        case .addIdentity: return "addIdentity"
+        case .addRule: return "addRule"
+        case .connectBank: return "connectBank"
+        }
+    }
+}
+
 struct ContentView: View {
     @EnvironmentObject var engine: GvMonitorEngine
     @State private var selectedTab: GvTab = .live
-    @State private var showSignIn = false
+    @State private var activeSheet: GvActiveSheet?
     @State private var libSearch = ""
     @State private var libStatus = "All"
     @State private var catSection = "Games"
+    @State private var catSearch = ""
     @State private var adminSearch = ""
     @State private var friendSearch = ""
 
@@ -29,6 +72,14 @@ struct ContentView: View {
             topBar
             tabStrip
             Divider().background(GvTheme.line)
+            if !engine.statusMessage.isEmpty {
+                HStack {
+                    Text(engine.statusMessage).font(.caption).foregroundColor(GvTheme.accent)
+                    Spacer()
+                    Button("Dismiss") { engine.statusMessage = "" }.buttonStyle(.plain).font(.caption).foregroundColor(GvTheme.muted)
+                }
+                .padding(.horizontal, 14).padding(.vertical, 6).background(GvTheme.card2)
+            }
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     switch selectedTab {
@@ -49,11 +100,10 @@ struct ContentView: View {
         }
         .background(GvTheme.bg)
         .onAppear {
-            if engine.agentKey.isEmpty { showSignIn = true }
+            if engine.agentKey.isEmpty { activeSheet = .signIn }
         }
-        .sheet(isPresented: $showSignIn) {
-            SignInSheet(isPresented: $showSignIn)
-                .environmentObject(engine)
+        .sheet(item: $activeSheet) { sheet in
+            sheetBody(for: sheet).environmentObject(engine)
         }
     }
 
@@ -84,18 +134,13 @@ struct ContentView: View {
                     .foregroundColor(GvTheme.muted)
             }
             HStack(spacing: 8) {
-                Button("Scan Games") { engine.scanInstalledGames() }
-                    .buttonStyle(GvButtonStyle())
-                Button("Sync Now") { Task { await engine.refreshNow() } }
-                    .buttonStyle(GvButtonStyle())
-                Button("Grant Games Folder") { engine.authorizeGamesFolder() }
-                    .buttonStyle(GvButtonStyle())
+                Button("Scan Games") { engine.scanInstalledGames() }.buttonStyle(GvButtonStyle())
+                Button("Sync Now") { Task { await engine.refreshNow() } }.buttonStyle(GvButtonStyle())
+                Button("Grant Games Folder") { engine.authorizeGamesFolder() }.buttonStyle(GvButtonStyle())
                 Button("Open Web App") {
                     if let url = URL(string: engine.serverUrl) { NSWorkspace.shared.open(url) }
-                }
-                .buttonStyle(GvButtonStyle(primary: true))
-                Button("Switch Account") { showSignIn = true }
-                    .buttonStyle(GvButtonStyle())
+                }.buttonStyle(GvButtonStyle(primary: true))
+                Button("Switch Account") { activeSheet = .signIn }.buttonStyle(GvButtonStyle())
                 Spacer()
             }
         }
@@ -130,7 +175,6 @@ struct ContentView: View {
                 GvKpiCard(title: "Total Hours", value: String(format: "%.1f h", dash["total_hours"] as? Double ?? 0))
                 GvKpiCard(title: "Longest Played", value: String(format: "%.1f h", dash["longest_played"] as? Double ?? 0))
             }
-
             HStack(alignment: .top, spacing: 12) {
                 GvCard {
                     VStack(alignment: .leading, spacing: 8) {
@@ -141,8 +185,7 @@ struct ContentView: View {
                                 Spacer()
                                 Text("\(g["games"] as? Int ?? 0) titles • \(String(format: "%.1f h", g["hours"] as? Double ?? 0))")
                                     .foregroundColor(GvTheme.muted)
-                            }
-                            .font(.system(size: 12))
+                            }.font(.system(size: 12))
                         }
                     }
                 }
@@ -155,8 +198,7 @@ struct ContentView: View {
                                 Spacer()
                                 Text("\(t["status"] as? String ?? "") • \(String(format: "%.1f h", t["hours_played"] as? Double ?? 0))")
                                     .foregroundColor(GvTheme.muted)
-                            }
-                            .font(.system(size: 12))
+                            }.font(.system(size: 12))
                         }
                     }
                 }
@@ -172,13 +214,10 @@ struct ContentView: View {
                         .font(.system(size: 12, weight: .bold))
                         .foregroundColor(engine.isPlaying ? GvTheme.green : GvTheme.accent)
                     Text(engine.activeGame?.title ?? "Ready on \(engine.rigName)")
-                        .font(.system(size: 22, weight: .bold))
-                        .foregroundColor(.white)
+                        .font(.system(size: 22, weight: .bold)).foregroundColor(.white)
                     Text("Closing this window keeps GameVault running in your Mac menu bar alongside games.")
-                        .font(.system(size: 12))
-                        .foregroundColor(GvTheme.muted)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
+                        .font(.system(size: 12)).foregroundColor(GvTheme.muted)
+                }.frame(maxWidth: .infinity, alignment: .leading)
             }
             HStack(spacing: 10) {
                 GvKpiCard(title: "Status", value: engine.isPlaying ? "Playing" : "Idle", highlight: true)
@@ -193,32 +232,32 @@ struct ContentView: View {
         let lib = (engine.overview["library"] as? [[String: Any]] ?? []).filter { item in
             let title = (item["title"] as? String ?? "").lowercased()
             let st = item["status"] as? String ?? ""
-            let matchSearch = libSearch.isEmpty || title.contains(libSearch.lowercased())
-            let matchStatus = libStatus == "All" || st == libStatus
-            return matchSearch && matchStatus
+            return (libSearch.isEmpty || title.contains(libSearch.lowercased())) && (libStatus == "All" || st == libStatus)
         }
 
         return VStack(alignment: .leading, spacing: 10) {
             HStack {
-                TextField("Filter library...", text: $libSearch)
-                    .textFieldStyle(.roundedBorder)
-                    .frame(width: 220)
+                TextField("Filter library...", text: $libSearch).textFieldStyle(.roundedBorder).frame(width: 200)
                 Picker("Status", selection: $libStatus) {
                     ForEach(["All", "Playing", "Backlog", "Completed", "Dropped"], id: \.self) { Text($0) }
-                }
-                .frame(width: 150)
+                }.frame(width: 140)
+                Button("+ Add to Library") { activeSheet = .addLibrary }.buttonStyle(GvButtonStyle(primary: true))
                 Spacer()
             }
             GvCard {
                 VStack(alignment: .leading, spacing: 8) {
                     Text("Cloud Library (\(lib.count))").font(.headline).foregroundColor(.white)
                     ForEach(Array(lib.enumerated()), id: \.offset) { _, row in
+                        let eid = row["entry_id"] as? Int ?? 0
                         HStack {
                             Text(row["title"] as? String ?? "").foregroundColor(.white).fontWeight(.semibold)
                             Spacer()
                             Text("\(row["status"] as? String ?? "") • \(row["storefront"] as? String ?? "") • \(String(format: "%.1f h", row["hours_played"] as? Double ?? 0))")
-                                .font(.system(size: 12))
-                                .foregroundColor(GvTheme.muted)
+                                .font(.system(size: 12)).foregroundColor(GvTheme.muted)
+                            Button("Edit") { activeSheet = .editLibrary(row) }.buttonStyle(GvButtonStyle())
+                            Button("Remove") {
+                                Task { _ = await engine.postAction("/api/agent/library/\(eid)/delete", body: [:]) }
+                            }.buttonStyle(GvButtonStyle())
                         }
                         Divider().background(GvTheme.line)
                     }
@@ -232,15 +271,24 @@ struct ContentView: View {
         let perf = engine.overview["performance"] as? [[String: Any]] ?? []
 
         return VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Button("+ Log Manual Session") { activeSheet = .logSession }.buttonStyle(GvButtonStyle(primary: true))
+                Spacer()
+            }
             GvCard {
                 VStack(alignment: .leading, spacing: 8) {
                     Text("Recent Play Sessions").font(.headline).foregroundColor(.white)
                     ForEach(Array(sessions.enumerated()), id: \.offset) { _, s in
+                        let eid = s["entry_id"] as? Int ?? 0
+                        let snum = s["session_num"] as? Int ?? 0
                         HStack {
                             Text(s["title"] as? String ?? "").foregroundColor(.white)
                             Spacer()
                             Text("\(s["start_time"] as? String ?? "") • \(s["minutes"] as? Int ?? 0)m • \(String(format: "%.0f", s["avg_fps"] as? Double ?? 0)) FPS • \(s["rig_name"] as? String ?? "")")
                                 .font(.system(size: 12)).foregroundColor(GvTheme.muted)
+                            Button("Delete") {
+                                Task { _ = await engine.postAction("/api/agent/sessions/\(eid)/\(snum)/delete", body: [:]) }
+                            }.buttonStyle(GvButtonStyle())
                         }
                         Divider().background(GvTheme.line)
                     }
@@ -265,18 +313,45 @@ struct ContentView: View {
 
     private var statsView: some View {
         let stats = engine.overview["game_stats"] as? [[String: Any]] ?? []
-        return GvCard {
-            VStack(alignment: .leading, spacing: 8) {
-                Text("Player Stats (\(stats.count))").font(.headline).foregroundColor(.white)
-                ForEach(Array(stats.enumerated()), id: \.offset) { _, st in
-                    HStack {
-                        Text("\(st["game_title"] as? String ?? "") — \(st["stat_label"] as? String ?? "")").foregroundColor(.white)
-                        Spacer()
-                        Text("\(st["stat_value"] as? String ?? "") \(st["stat_unit"] as? String ?? "")")
-                            .foregroundColor(GvTheme.accent)
+        let watchers = engine.overview["watchers"] as? [[String: Any]] ?? []
+        return VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Button("+ Add Stat") { activeSheet = .addStat }.buttonStyle(GvButtonStyle(primary: true))
+                Button("Online API Lookup") { activeSheet = .lookupStat }.buttonStyle(GvButtonStyle())
+                Button("+ Add Watcher") { activeSheet = .addWatcher }.buttonStyle(GvButtonStyle())
+                Spacer()
+            }
+            GvCard {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Player Stats (\(stats.count))").font(.headline).foregroundColor(.white)
+                    ForEach(Array(stats.enumerated()), id: \.offset) { _, st in
+                        let sid = st["stat_id"] as? Int ?? 0
+                        HStack {
+                            Text("\(st["game_title"] as? String ?? "") — \(st["stat_label"] as? String ?? "")").foregroundColor(.white)
+                            Spacer()
+                            Text("\(st["stat_value"] as? String ?? "") \(st["stat_unit"] as? String ?? "")").foregroundColor(GvTheme.accent)
+                            Button("Delete") {
+                                Task { _ = await engine.postAction("/api/agent/stats/\(sid)/delete", body: [:]) }
+                            }.buttonStyle(GvButtonStyle())
+                        }.font(.system(size: 12))
+                        Divider().background(GvTheme.line)
                     }
-                    .font(.system(size: 12))
-                    Divider().background(GvTheme.line)
+                }
+            }
+            GvCard {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Automated Stat Watchers (\(watchers.count))").font(.headline).foregroundColor(.white)
+                    ForEach(Array(watchers.enumerated()), id: \.offset) { _, w in
+                        let wid = w["watcher_id"] as? Int ?? 0
+                        HStack {
+                            Text("\(w["game_title"] as? String ?? "*") — \(w["stat_label"] as? String ?? "") (\(w["source_type"] as? String ?? ""))").foregroundColor(.white)
+                            Spacer()
+                            Button("Delete") {
+                                Task { _ = await engine.postAction("/api/agent/stats/watcher/\(wid)/delete", body: [:]) }
+                            }.buttonStyle(GvButtonStyle())
+                        }.font(.system(size: 12))
+                        Divider().background(GvTheme.line)
+                    }
                 }
             }
         }
@@ -284,24 +359,40 @@ struct ContentView: View {
 
     private var catalogView: some View {
         let cat = engine.overview["catalog"] as? [String: Any] ?? [:]
-        let items = cat[catSection.lowercased()] as? [[String: Any]] ?? []
+        let raw = cat[catSection.lowercased()] as? [[String: Any]] ?? []
+        let items = raw.filter { it in
+            let nm = ((it["title"] as? String) ?? (it["name"] as? String) ?? "").lowercased()
+            return catSearch.isEmpty || nm.contains(catSearch.lowercased())
+        }
 
         return VStack(alignment: .leading, spacing: 10) {
-            Picker("Section", selection: $catSection) {
-                ForEach(["Games", "Developers", "Genres", "Platforms"], id: \.self) { Text($0) }
+            HStack {
+                Picker("Section", selection: $catSection) {
+                    ForEach(["Games", "Developers", "Genres", "Platforms"], id: \.self) { Text($0) }
+                }.pickerStyle(.segmented).frame(width: 340)
+                TextField("Search...", text: $catSearch).textFieldStyle(.roundedBorder).frame(width: 180)
+                Button("+ Add \(catSection.dropLast())") { activeSheet = .addCatalog(catSection) }.buttonStyle(GvButtonStyle(primary: true))
+                Spacer()
             }
-            .pickerStyle(.segmented)
-            .frame(width: 360)
-
             GvCard {
                 VStack(alignment: .leading, spacing: 8) {
                     Text("\(catSection) (\(items.count))").font(.headline).foregroundColor(.white)
-                    ForEach(Array(items.prefix(50).enumerated()), id: \.offset) { _, it in
+                    ForEach(Array(items.prefix(60).enumerated()), id: \.offset) { _, it in
                         HStack {
                             Text((it["title"] as? String) ?? (it["name"] as? String) ?? "").foregroundColor(.white)
                             Spacer()
                             Text((it["developer"] as? String) ?? (it["platform_type"] as? String) ?? (it["country"] as? String) ?? "")
                                 .font(.system(size: 12)).foregroundColor(GvTheme.muted)
+                            Button("Delete") {
+                                Task {
+                                    if catSection == "Games" {
+                                        _ = await engine.postAction("/api/agent/catalog/game/\(it["game_id"] as? Int ?? 0)/delete", body: [:])
+                                    } else {
+                                        let pk = catSection == "Developers" ? "dev_id" : (catSection == "Genres" ? "genre_id" : "platform_id")
+                                        _ = await engine.postAction("/api/agent/catalog/\(catSection.lowercased())/\(it[pk] as? Int ?? 0)/delete", body: [:])
+                                    }
+                                }
+                            }.buttonStyle(GvButtonStyle())
                         }
                         Divider().background(GvTheme.line)
                     }
@@ -321,18 +412,31 @@ struct ContentView: View {
             return q.isEmpty || nm.contains(q)
         }
         return VStack(alignment: .leading, spacing: 12) {
-            TextField("Search friends, handles, or peers...", text: $friendSearch)
-                .textFieldStyle(.roundedBorder)
-                .frame(width: 280)
+            HStack {
+                TextField("Search friends, handles, or peers...", text: $friendSearch).textFieldStyle(.roundedBorder).frame(width: 240)
+                Button("Search Accounts") { activeSheet = .searchAccounts }.buttonStyle(GvButtonStyle(primary: true))
+                Button("+ Add Friend") { activeSheet = .addFriend }.buttonStyle(GvButtonStyle())
+                Button("+ Tag Teammate") { activeSheet = .addPeer }.buttonStyle(GvButtonStyle())
+                Spacer()
+            }
             GvCard {
                 VStack(alignment: .leading, spacing: 8) {
                     Text("Friends (\(friends.count))").font(.headline).foregroundColor(.white)
                     ForEach(Array(friends.enumerated()), id: \.offset) { _, f in
+                        let fid = f["user_id"] as? Int ?? 0
                         HStack {
                             Text("\(f["first_name"] as? String ?? "") \(f["last_name"] as? String ?? "")").foregroundColor(.white)
                             Spacer()
                             Text("\(f["status"] as? String ?? "") • \(f["entries_count"] as? Int ?? 0) games • \(String(format: "%.1f h", f["hours_total"] as? Double ?? 0))")
                                 .font(.system(size: 12)).foregroundColor(GvTheme.muted)
+                            if (f["direction"] as? String) == "incoming" {
+                                Button("Accept") {
+                                    Task { _ = await engine.postAction("/api/agent/friends/add", body: ["friend_user_id": fid]) }
+                                }.buttonStyle(GvButtonStyle(primary: true))
+                            }
+                            Button("Remove") {
+                                Task { _ = await engine.postAction("/api/agent/friends/remove/\(fid)", body: [:]) }
+                            }.buttonStyle(GvButtonStyle())
                         }
                         Divider().background(GvTheme.line)
                     }
@@ -342,11 +446,15 @@ struct ContentView: View {
                 VStack(alignment: .leading, spacing: 8) {
                     Text("Detected Session Peers (\(peers.count))").font(.headline).foregroundColor(.white)
                     ForEach(Array(peers.enumerated()), id: \.offset) { _, p in
+                        let pid = p["peer_id"] as? Int ?? 0
                         HStack {
                             Text(p["peer_name"] as? String ?? "").foregroundColor(.white)
                             Spacer()
                             Text("\(p["game_title"] as? String ?? "") • \(p["peer_source"] as? String ?? "")")
                                 .font(.system(size: 12)).foregroundColor(GvTheme.muted)
+                            Button("Remove") {
+                                Task { _ = await engine.postAction("/api/agent/friends/peer/\(pid)/delete", body: [:]) }
+                            }.buttonStyle(GvButtonStyle())
                         }
                         Divider().background(GvTheme.line)
                     }
@@ -357,37 +465,82 @@ struct ContentView: View {
 
     private var accountView: some View {
         let rigs = engine.overview["rigs"] as? [[String: Any]] ?? []
+        let identities = engine.overview["identities"] as? [[String: Any]] ?? []
+        let rules = (engine.overview["monitor"] as? [String: Any])?["custom_rules"] as? [[String: Any]] ?? []
         return VStack(alignment: .leading, spacing: 12) {
             GvCard {
                 HStack {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("Mac Background Agent & App Store Sandbox").font(.headline).foregroundColor(.white)
+                        Text("Account & Mac Background Agent").font(.headline).foregroundColor(.white)
                         Text("Server: \(engine.serverUrl) • \(engine.userName) • Plan: \(engine.hasFounderPass ? "Founder's Pass" : "Free")")
                             .font(.system(size: 12)).foregroundColor(GvTheme.muted)
                     }
                     Spacer()
+                    Button("Edit Profile") { activeSheet = .editProfile }.buttonStyle(GvButtonStyle())
+                    Button("Change Password") { activeSheet = .changePassword }.buttonStyle(GvButtonStyle())
                     if !engine.hasFounderPass {
-                        Button("Buy Founder's Pass") {
-                            Task { await engine.buyFounderPass() }
-                        }
-                        .buttonStyle(GvButtonStyle(primary: true))
+                        Button("Buy Founder's Pass") { Task { await engine.buyFounderPass() } }.buttonStyle(GvButtonStyle(primary: true))
                     }
-                    Toggle("Start at Login", isOn: Binding(
-                        get: { engine.launchAtLogin },
-                        set: { engine.toggleLoginItem($0) }
-                    ))
-                    .foregroundColor(.white)
+                    Toggle("Start at Login", isOn: Binding(get: { engine.launchAtLogin }, set: { engine.toggleLoginItem($0) })).foregroundColor(.white)
                 }
             }
             GvCard {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("Registered Hardware Rigs (\(rigs.count))").font(.headline).foregroundColor(.white)
+                    HStack {
+                        Text("Hardware Rigs (\(rigs.count))").font(.headline).foregroundColor(.white)
+                        Spacer()
+                        Button("+ Add Rig") { activeSheet = .addRig }.buttonStyle(GvButtonStyle(primary: true))
+                    }
                     ForEach(Array(rigs.enumerated()), id: \.offset) { _, r in
+                        let rid = r["rig_id"] as? Int ?? 0
                         HStack {
                             Text(r["rig_name"] as? String ?? "").foregroundColor(.white).fontWeight(.semibold)
                             Spacer()
                             Text("\(r["cpu_model"] as? String ?? "") • \(r["gpu_model"] as? String ?? "") • \(r["ram_gb"] as? Int ?? 0) GB")
                                 .font(.system(size: 12)).foregroundColor(GvTheme.muted)
+                            Button("Delete") {
+                                Task { _ = await engine.postAction("/api/agent/account/rig/\(rid)/delete", body: [:]) }
+                            }.buttonStyle(GvButtonStyle())
+                        }
+                        Divider().background(GvTheme.line)
+                    }
+                }
+            }
+            GvCard {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack {
+                        Text("Player Identities (\(identities.count))").font(.headline).foregroundColor(.white)
+                        Spacer()
+                        Button("+ Link Handle") { activeSheet = .addIdentity }.buttonStyle(GvButtonStyle(primary: true))
+                    }
+                    ForEach(Array(identities.enumerated()), id: \.offset) { _, idd in
+                        let iid = idd["identity_id"] as? Int ?? 0
+                        HStack {
+                            Text("\(idd["platform_name"] as? String ?? "") — \(idd["player_name"] as? String ?? "")").foregroundColor(.white)
+                            Spacer()
+                            Button("Remove") {
+                                Task { _ = await engine.postAction("/api/agent/account/identity/\(iid)/delete", body: [:]) }
+                            }.buttonStyle(GvButtonStyle())
+                        }
+                        Divider().background(GvTheme.line)
+                    }
+                }
+            }
+            GvCard {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack {
+                        Text("Custom Process Rules (\(rules.count))").font(.headline).foregroundColor(.white)
+                        Spacer()
+                        Button("+ Add Rule") { activeSheet = .addRule }.buttonStyle(GvButtonStyle(primary: true))
+                    }
+                    ForEach(Array(rules.enumerated()), id: \.offset) { _, rr in
+                        let rid = rr["id"] as? String ?? ""
+                        HStack {
+                            Text("\(rr["exe"] as? String ?? "") → \(rr["title"] as? String ?? "")").foregroundColor(.white)
+                            Spacer()
+                            Button("Delete") {
+                                Task { _ = await engine.postAction("/api/agent/rules/\(rid)/delete", body: [:]) }
+                            }.buttonStyle(GvButtonStyle())
                         }
                         Divider().background(GvTheme.line)
                     }
@@ -402,54 +555,348 @@ struct ContentView: View {
             let txt = "#\(u["user_id"] as? Int ?? 0) \(u["first_name"] as? String ?? "") \(u["last_name"] as? String ?? "") \(u["email"] as? String ?? "")".lowercased()
             return q.isEmpty || txt.contains(q)
         }
-        return GvCard {
-            VStack(alignment: .leading, spacing: 10) {
+        let ab = engine.overview["admin_billing"] as? [String: Any] ?? [:]
+        let bk = ab["my_method"] as? [String: Any]
+        let bankStr = bk != nil ? "\(bk?["institution_name"] as? String ?? "Method") (•••• \(bk?["last4"] as? String ?? ""))" : "No payout method"
+
+        return VStack(alignment: .leading, spacing: 12) {
+            GvCard {
                 HStack {
-                    Text("Admin Console — Users & Founder's Pass (\(users.count))")
-                        .font(.headline).foregroundColor(.white)
-                    Spacer()
-                    TextField("Search account name, email, or #ID...", text: $adminSearch)
-                        .textFieldStyle(.roundedBorder)
-                        .frame(width: 260)
-                }
-                ForEach(Array(users.enumerated()), id: \.offset) { _, u in
-                    let uid = u["user_id"] as? Int ?? 0
-                    let isAdm = (u["is_admin"] as? Bool) ?? false
-                    let isFnd = (u["has_founder_pass"] as? Bool) ?? false
-                    HStack {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("#\(uid) \(u["first_name"] as? String ?? "") \(u["last_name"] as? String ?? "")")
-                                .foregroundColor(.white).fontWeight(.semibold)
-                            Text("\(u["email"] as? String ?? "") • Rigs: \(u["rigs"] as? Int ?? 0) • Games: \(u["entries"] as? Int ?? 0)")
-                                .font(.system(size: 11)).foregroundColor(GvTheme.muted)
-                        }
-                        Spacer()
-                        let fullName = "\(u["first_name"] as? String ?? "") \(u["last_name"] as? String ?? "")".trimmingCharacters(in: .whitespaces).lowercased()
-                        if uid == 1 || fullName == "tyler matheny" {
-                            Text("Protected Owner")
-                                .font(.system(size: 11, weight: .bold))
-                                .foregroundColor(.orange)
-                        } else {
-                            Button(isFnd ? "Revoke Founder Pass" : "Give Founder Pass") {
-                                Task { _ = await engine.postAction("/api/agent/admin/user/\(uid)/entitlement", body: ["field": "has_founder_pass"]) }
-                            }
-                            .buttonStyle(GvButtonStyle(primary: !isFnd))
-                            Button(isAdm ? "Revoke Admin" : "Make Admin") {
-                                Task { _ = await engine.postAction("/api/agent/admin/user/\(uid)/entitlement", body: ["field": "is_admin"]) }
-                            }
-                            .buttonStyle(GvButtonStyle())
-                        }
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Founder's Pass Revenue (50/50 Split: Tyler & Tejas)").font(.headline).foregroundColor(.white)
+                        Text("Sales: \(ab["sales_count"] as? Int ?? 0) • Gross: $\(String(format: "%.2f", ab["gross_dollars"] as? Double ?? 0)) • Tyler 50%: $\(String(format: "%.2f", ab["tyler_avail_dollars"] as? Double ?? 0)) • Tejas 50%: $\(String(format: "%.2f", ab["tejas_avail_dollars"] as? Double ?? 0)) • Method: \(bankStr)")
+                            .font(.system(size: 12)).foregroundColor(GvTheme.muted)
                     }
-                    Divider().background(GvTheme.line)
+                    Spacer()
+                    if (ab["is_revenue_owner"] as? Bool) == true {
+                        Button("Connect Bank / Debit") { activeSheet = .connectBank }.buttonStyle(GvButtonStyle())
+                        Button("Pull My 50% Share") {
+                            Task { _ = await engine.postAction("/api/agent/admin/payout", body: [:]) }
+                        }.buttonStyle(GvButtonStyle(primary: true))
+                    }
                 }
+            }
+            GvCard {
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack {
+                        Text("Admin Console — Users & Founder's Pass (\(users.count))").font(.headline).foregroundColor(.white)
+                        Spacer()
+                        TextField("Search account name, email, or #ID...", text: $adminSearch).textFieldStyle(.roundedBorder).frame(width: 260)
+                    }
+                    ForEach(Array(users.enumerated()), id: \.offset) { _, u in
+                        let uid = u["user_id"] as? Int ?? 0
+                        let isAdm = (u["is_admin"] as? Bool) ?? false
+                        let isFnd = (u["has_founder_pass"] as? Bool) ?? false
+                        HStack {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("#\(uid) \(u["first_name"] as? String ?? "") \(u["last_name"] as? String ?? "")").foregroundColor(.white).fontWeight(.semibold)
+                                Text("\(u["email"] as? String ?? "") • Rigs: \(u["rigs"] as? Int ?? 0) • Games: \(u["entries"] as? Int ?? 0)").font(.system(size: 11)).foregroundColor(GvTheme.muted)
+                            }
+                            Spacer()
+                            let fullName = "\(u["first_name"] as? String ?? "") \(u["last_name"] as? String ?? "")".trimmingCharacters(in: .whitespaces).lowercased()
+                            if uid == 1 || fullName == "tyler matheny" {
+                                Text("Protected Owner").font(.system(size: 11, weight: .bold)).foregroundColor(.orange)
+                            } else {
+                                Button(isFnd ? "Revoke Founder Pass" : "Give Founder Pass") {
+                                    Task { _ = await engine.postAction("/api/agent/admin/user/\(uid)/entitlement", body: ["field": "has_founder_pass"]) }
+                                }.buttonStyle(GvButtonStyle(primary: !isFnd))
+                                Button(isAdm ? "Revoke Admin" : "Make Admin") {
+                                    Task { _ = await engine.postAction("/api/agent/admin/user/\(uid)/entitlement", body: ["field": "is_admin"]) }
+                                }.buttonStyle(GvButtonStyle())
+                            }
+                        }
+                        Divider().background(GvTheme.line)
+                    }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func sheetBody(for sheet: GvActiveSheet) -> some View {
+        switch sheet {
+        case .signIn:
+            SignInSheet(activeSheet: $activeSheet)
+        case .addLibrary:
+            GenericFormSheet(title: "Add Game to Library", fields: [
+                ("game_id", "Game ID (from Catalog)", ""),
+                ("platform_id", "Platform ID (1=PC)", "1"),
+                ("storefront", "Storefront", "Steam"),
+                ("status", "Status (Backlog/Playing/Completed)", "Backlog")
+            ]) { v in
+                await engine.postAction("/api/agent/library/add", body: [
+                    "game_id": Int(v["game_id"] ?? "0") ?? 0,
+                    "platform_id": Int(v["platform_id"] ?? "1") ?? 1,
+                    "ownership_fmt": "Digital",
+                    "storefront": v["storefront"] ?? "Steam",
+                    "status": v["status"] ?? "Backlog"
+                ])
+            }
+        case .editLibrary(let item):
+            GenericFormSheet(title: "Edit \(item["title"] as? String ?? "Entry")", fields: [
+                ("status", "Status (Backlog/Playing/Completed/Dropped)", item["status"] as? String ?? "Backlog"),
+                ("rating", "Rating (1-10, blank to clear)", (item["rating"] as? Int).map { "\($0)" } ?? "")
+            ]) { v in
+                await engine.postAction("/api/agent/library/\(item["entry_id"] as? Int ?? 0)/edit", body: [
+                    "status": v["status"] ?? "Backlog", "rating": v["rating"] ?? ""
+                ])
+            }
+        case .logSession:
+            GenericFormSheet(title: "Log Manual Play Session", fields: [
+                ("entry_id", "PC Library Entry ID", ""),
+                ("rig_id", "Rig ID", ""),
+                ("start_time", "Start (YYYY-MM-DDTHH:MM)", ""),
+                ("end_time", "End (YYYY-MM-DDTHH:MM)", ""),
+                ("avg_fps", "Avg FPS", "60"),
+                ("graphics_preset", "Preset (Low/Medium/High/Ultra)", "High")
+            ]) { v in
+                await engine.postAction("/api/agent/sessions/new", body: [
+                    "entry_id": Int(v["entry_id"] ?? "0") ?? 0,
+                    "rig_id": Int(v["rig_id"] ?? "0") ?? 0,
+                    "start_time": v["start_time"] ?? "",
+                    "end_time": v["end_time"] ?? "",
+                    "avg_fps": Double(v["avg_fps"] ?? "60") ?? 60,
+                    "graphics_preset": v["graphics_preset"] ?? "High"
+                ])
+            }
+        case .addStat:
+            GenericFormSheet(title: "Add Custom Stat", fields: [
+                ("entry_id", "Library Entry ID", ""),
+                ("stat_label", "Stat Label", ""),
+                ("stat_value", "Stat Value", ""),
+                ("stat_unit", "Unit (optional)", ""),
+                ("category", "Category", "Gameplay")
+            ]) { v in
+                await engine.postAction("/api/agent/stats/add", body: [
+                    "entry_id": Int(v["entry_id"] ?? "0") ?? 0,
+                    "stat_label": v["stat_label"] ?? "",
+                    "stat_value": v["stat_value"] ?? "",
+                    "stat_unit": v["stat_unit"] ?? "",
+                    "category": v["category"] ?? "Gameplay"
+                ])
+            }
+        case .lookupStat:
+            GenericFormSheet(title: "Online API Lookup", fields: [
+                ("player_name", "Player Handle", ""),
+                ("service", "Service (auto/roblox/minecraft/osrs/chesscom/lichess)", "auto")
+            ]) { v in
+                await engine.postAction("/api/agent/stats/lookup", body: [
+                    "player_name": v["player_name"] ?? "", "service": v["service"] ?? "auto", "save": true
+                ])
+            }
+        case .addWatcher:
+            GenericFormSheet(title: "Add Stat Watcher", fields: [
+                ("game_title", "Game Title (or *)", "*"),
+                ("stat_label", "Stat Label", ""),
+                ("source_type", "Type (file_regex/json_path/ini_key/http_json)", "json_path"),
+                ("source_target", "File Path / URL", ""),
+                ("extractor", "Extractor", "")
+            ]) { v in
+                await engine.postAction("/api/agent/stats/watcher/save", body: v)
+            }
+        case .addCatalog(let sec):
+            GenericFormSheet(title: "Add \(sec.dropLast())", fields: sec == "Games" ? [
+                ("title", "Title", ""),
+                ("release_year", "Release Year", "2026"),
+                ("est_hours", "Est. Hours", "20"),
+                ("dev_id", "Developer ID", "1"),
+                ("primary_genre", "Primary Genre ID", "1")
+            ] : [
+                ("name", "Name", ""),
+                ("extra", sec == "Platforms" ? "Type (PC/Console/Handheld/Mobile)" : "Country (optional)", sec == "Platforms" ? "PC" : "")
+            ]) { v in
+                if sec == "Games" {
+                    return await engine.postAction("/api/agent/catalog/game/save", body: [
+                        "title": v["title"] ?? "",
+                        "release_year": Int(v["release_year"] ?? "2026") ?? 2026,
+                        "est_hours": Double(v["est_hours"] ?? "20") ?? 20,
+                        "game_type": "BASE",
+                        "dev_id": Int(v["dev_id"] ?? "1") ?? 1,
+                        "primary_genre": Int(v["primary_genre"] ?? "1") ?? 1
+                    ])
+                } else {
+                    var body: [String: Any] = ["name": v["name"] ?? ""]
+                    if sec == "Developers" { body["country"] = v["extra"] ?? "" }
+                    if sec == "Platforms" { body["platform_type"] = v["extra"] ?? "PC" }
+                    return await engine.postAction("/api/agent/catalog/\(sec.lowercased())/save", body: body)
+                }
+            }
+        case .searchAccounts:
+            SearchAccountsSheet(activeSheet: $activeSheet)
+        case .addFriend:
+            GenericFormSheet(title: "Add Friend", fields: [
+                ("email_or_handle", "Friend Email, Name, or Handle", ""),
+                ("nickname", "Nickname (optional)", "")
+            ]) { v in
+                await engine.postAction("/api/agent/friends/add", body: v)
+            }
+        case .addPeer:
+            GenericFormSheet(title: "Tag Multiplayer Teammate", fields: [
+                ("entry_id", "Library Entry ID", ""),
+                ("peer_name", "Teammate Username", ""),
+                ("peer_source", "Source", "Manual")
+            ]) { v in
+                await engine.postAction("/api/agent/friends/peer/add", body: [
+                    "entry_id": Int(v["entry_id"] ?? "0") ?? 0,
+                    "peer_name": v["peer_name"] ?? "",
+                    "peer_source": v["peer_source"] ?? "Manual"
+                ])
+            }
+        case .editProfile:
+            let usr = engine.overview["user"] as? [String: Any] ?? [:]
+            GenericFormSheet(title: "Edit Profile", fields: [
+                ("first_name", "First Name", usr["first_name"] as? String ?? ""),
+                ("last_name", "Last Name", usr["last_name"] as? String ?? ""),
+                ("email", "Email", usr["email"] as? String ?? "")
+            ]) { v in
+                await engine.postAction("/api/agent/account/profile", body: v)
+            }
+        case .changePassword:
+            GenericFormSheet(title: "Change Password", fields: [
+                ("current_password", "Current Password", ""),
+                ("new_password", "New Password (min 6 chars)", "")
+            ]) { v in
+                await engine.postAction("/api/agent/account/password", body: v)
+            }
+        case .addRig:
+            GenericFormSheet(title: "Add Hardware Rig", fields: [
+                ("rig_name", "Rig Name", ""),
+                ("cpu_model", "CPU Model", ""),
+                ("gpu_model", "GPU Model", ""),
+                ("ram_gb", "RAM (GB)", "16")
+            ]) { v in
+                await engine.postAction("/api/agent/account/rig/save", body: [
+                    "rig_name": v["rig_name"] ?? "",
+                    "cpu_model": v["cpu_model"] ?? "",
+                    "gpu_model": v["gpu_model"] ?? "",
+                    "ram_gb": Int(v["ram_gb"] ?? "16") ?? 16,
+                    "resolutions": ["1080p", "1440p"]
+                ])
+            }
+        case .addIdentity:
+            GenericFormSheet(title: "Link Player Handle", fields: [
+                ("platform_name", "Platform (Steam/Roblox/etc.)", "Steam"),
+                ("player_name", "Player Handle", ""),
+                ("external_id", "External ID (optional)", "")
+            ]) { v in
+                await engine.postAction("/api/agent/account/identity/save", body: v)
+            }
+        case .addRule:
+            GenericFormSheet(title: "Add Custom Process Rule", fields: [
+                ("exe", "Executable Name", ""),
+                ("window_match", "Window Match (optional)", ""),
+                ("title", "Game Title", ""),
+                ("genre", "Genre", "Action")
+            ]) { v in
+                await engine.postAction("/api/agent/rules/save", body: v)
+            }
+        case .connectBank:
+            GenericFormSheet(title: "Connect Bank Account or Debit Card", fields: [
+                ("method_type", "Method (bank_account or debit_card)", "bank_account"),
+                ("account_holder", "Holder Name", engine.userName),
+                ("institution_name", "Bank / Card Name (e.g. Chase, Visa Debit)", ""),
+                ("account_or_card_number", "Account or Debit Card Number", ""),
+                ("detail_hint", "Routing # or Exp (MM/YY)", "")
+            ]) { v in
+                await engine.postAction("/api/agent/admin/bank/connect", body: v)
             }
         }
     }
 }
 
+struct GenericFormSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    let title: String
+    let fields: [(String, String, String)]
+    let onSubmit: ([String: String]) async -> (Bool, String?)
+    @State private var values: [String: String] = [:]
+    @State private var errorMsg = ""
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(title).font(.headline).foregroundColor(.white)
+            ForEach(fields, id: \.0) { key, label, _ in
+                Text(label).font(.caption).foregroundColor(GvTheme.muted)
+                TextField(label, text: Binding(
+                    get: { values[key] ?? "" },
+                    set: { values[key] = $0 }
+                )).textFieldStyle(.roundedBorder)
+            }
+            if !errorMsg.isEmpty {
+                Text(errorMsg).foregroundColor(GvTheme.red).font(.caption)
+            }
+            HStack {
+                Spacer()
+                Button("Cancel") { dismiss() }.buttonStyle(GvButtonStyle())
+                Button("Save") {
+                    Task {
+                        let res = await onSubmit(values)
+                        if res.0 { dismiss() }
+                        else { errorMsg = res.1 ?? "Failed." }
+                    }
+                }.buttonStyle(GvButtonStyle(primary: true))
+            }
+        }
+        .padding(20)
+        .frame(width: 420)
+        .background(GvTheme.bg)
+        .onAppear {
+            for (k, _, def) in fields { values[k] = def }
+        }
+    }
+}
+
+struct SearchAccountsSheet: View {
+    @EnvironmentObject var engine: GvMonitorEngine
+    @Binding var activeSheet: GvActiveSheet?
+    @State private var query = ""
+    @State private var results: [[String: Any]] = []
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Search GameVault Accounts").font(.headline).foregroundColor(.white)
+            HStack {
+                TextField("Name, email, handle, or #ID...", text: $query).textFieldStyle(.roundedBorder)
+                Button("Search") {
+                    Task {
+                        let q = query.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? ""
+                        if let res = await engine.getRequest("/api/agent/users/search?q=\(q)"),
+                           let arr = res["users"] as? [[String: Any]] {
+                            results = arr
+                        }
+                    }
+                }.buttonStyle(GvButtonStyle(primary: true))
+            }
+            ScrollView {
+                ForEach(Array(results.enumerated()), id: \.offset) { _, u in
+                    let uid = u["user_id"] as? Int ?? 0
+                    HStack {
+                        VStack(alignment: .leading) {
+                            Text("#\(uid) \(u["first_name"] as? String ?? "") \(u["last_name"] as? String ?? "")").foregroundColor(.white)
+                            Text("\(u["email"] as? String ?? "") • \(u["handles"] as? String ?? "")").font(.caption).foregroundColor(GvTheme.muted)
+                        }
+                        Spacer()
+                        Button("+ Add Friend") {
+                            Task {
+                                _ = await engine.postAction("/api/agent/friends/add", body: ["friend_user_id": uid])
+                                activeSheet = nil
+                            }
+                        }.buttonStyle(GvButtonStyle(primary: true))
+                    }
+                    Divider().background(GvTheme.line)
+                }
+            }.frame(height: 260)
+            HStack { Spacer(); Button("Close") { activeSheet = nil }.buttonStyle(GvButtonStyle()) }
+        }
+        .padding(20)
+        .frame(width: 520)
+        .background(GvTheme.bg)
+    }
+}
+
 struct SignInSheet: View {
     @EnvironmentObject var engine: GvMonitorEngine
-    @Binding var isPresented: Bool
+    @Binding var activeSheet: GvActiveSheet?
     @State private var url = ""
     @State private var email = ""
     @State private var password = ""
@@ -466,18 +913,17 @@ struct SignInSheet: View {
             }
             HStack {
                 Spacer()
-                Button("Cancel") { isPresented = false }.buttonStyle(GvButtonStyle())
+                Button("Cancel") { activeSheet = nil }.buttonStyle(GvButtonStyle())
                 Button("Sign In") {
                     engine.serverUrl = url
                     Task {
                         if let err = await engine.signIn(email: email, password: password) {
                             errorMsg = err
                         } else {
-                            isPresented = false
+                            activeSheet = nil
                         }
                     }
-                }
-                .buttonStyle(GvButtonStyle(primary: true))
+                }.buttonStyle(GvButtonStyle(primary: true))
             }
         }
         .padding(20)

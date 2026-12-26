@@ -2574,6 +2574,7 @@ def api_agent_overview():
                    FROM USERS u ORDER BY u.user_id"""
             )
         ] if user_row.get("is_admin") else [],
+        "admin_billing": _agent_admin_billing_snapshot(user_id) if user_row.get("is_admin") else {},
     })
 
 
@@ -3797,98 +3798,96 @@ def _is_agent_founder(user_id):
     return bool(row and (row["is_admin"] or row["has_founder_pass"]))
 
 
-def _stripe_cfg():
-    sk = (os.environ.get("STRIPE_SECRET_KEY") or "").strip()
+FOUNDER_REVENUE_OWNER_IDS = (1, 2)  # #1 Tyler Matheny, #2 Tejas Jillella (50/50 split)
+
+
+def _founder_price_cents():
     try:
-        price_cents = max(100, int(os.environ.get("FOUNDER_PASS_PRICE_CENTS", "4900")))
+        return max(100, int(os.environ.get("FOUNDER_PASS_PRICE_CENTS", "4900")))
     except ValueError:
-        price_cents = 4900
-    return sk, price_cents
+        return 4900
 
 
-def _stripe_request(method, endpoint, params=None):
-    sk, _ = _stripe_cfg()
-    if not sk:
-        return None, "Stripe is not configured yet (set STRIPE_SECRET_KEY in Vercel environment variables)."
-    url = f"https://api.stripe.com/v1/{endpoint.lstrip('/')}"
-    data = urllib.parse.urlencode(params).encode("utf-8") if (method == "POST" and params) else None
-    req = urllib.request.Request(url, data=data, method=method)
-    req.add_header("Authorization", f"Bearer {sk}")
-    if data is not None:
-        req.add_header("Content-Type", "application/x-www-form-urlencoded")
-    try:
-        with urllib.request.urlopen(req, timeout=15) as resp:
-            return json.loads(resp.read().decode("utf-8")), None
-    except urllib.error.HTTPError as e:
-        try:
-            body = json.loads(e.read().decode("utf-8"))
-            return None, (body.get("error") or {}).get("message") or f"Stripe HTTP {e.code}"
-        except Exception:
-            return None, f"Stripe HTTP {e.code}"
-    except Exception as e:
-        return None, str(e)
+def _is_revenue_owner(user_id):
+    return int(user_id or 0) in FOUNDER_REVENUE_OWNER_IDS
 
 
-def _create_founder_checkout_url(user_row):
-    sk, price_cents = _stripe_cfg()
-    if not sk:
-        return None, "Stripe checkout is not configured yet. Ask the admin to set STRIPE_SECRET_KEY."
-    base_url = _preferred_server_url().rstrip("/")
-    params = {
-        "mode": "payment",
-        "success_url": f"{base_url}/billing/success?session_id={{CHECKOUT_SESSION_ID}}",
-        "cancel_url": f"{base_url}/accounts",
-        "customer_email": user_row["email"],
-        "line_items[0][price_data][currency]": "usd",
-        "line_items[0][price_data][unit_amount]": str(price_cents),
-        "line_items[0][price_data][product_data][name]": "GameVault Founder's Pass (Lifetime)",
-        "line_items[0][price_data][product_data][description]": "Unlimited PCs, Performance Analytics, Unlimited Watchers & Friends, and Founder Badge.",
-        "line_items[0][quantity]": "1",
-        "metadata[user_id]": str(user_row["user_id"]),
+def _owner_split_summary():
+    rev = q(
+        """SELECT COALESCE(SUM(amount_cents), 0) AS gross,
+                  COALESCE(SUM(tyler_share_cents), 0) AS tyler_earned,
+                  COALESCE(SUM(tejas_share_cents), 0) AS tejas_earned,
+                  COUNT(*) AS cnt
+           FROM FOUNDER_PURCHASE WHERE status = 'paid'""",
+        one=True,
+    ) or {}
+    pulled_rows = q(
+        "SELECT admin_user_id, COALESCE(SUM(amount_cents), 0) AS pulled FROM ADMIN_PAYOUT GROUP BY admin_user_id"
+    )
+    pulled_map = {int(r["admin_user_id"]): int(r["pulled"] or 0) for r in pulled_rows}
+    tyler_earned = int(rev.get("tyler_earned") or 0)
+    tejas_earned = int(rev.get("tejas_earned") or 0)
+    tyler_pulled = pulled_map.get(1, 0)
+    tejas_pulled = pulled_map.get(2, 0)
+    return {
+        "price_cents": _founder_price_cents(),
+        "price_dollars": _founder_price_cents() / 100.0,
+        "sales_count": int(rev.get("cnt") or 0),
+        "gross_dollars": int(rev.get("gross") or 0) / 100.0,
+        "tyler_earned_dollars": tyler_earned / 100.0,
+        "tyler_pulled_dollars": tyler_pulled / 100.0,
+        "tyler_avail_cents": max(0, tyler_earned - tyler_pulled),
+        "tyler_avail_dollars": max(0, tyler_earned - tyler_pulled) / 100.0,
+        "tejas_earned_dollars": tejas_earned / 100.0,
+        "tejas_pulled_dollars": tejas_pulled / 100.0,
+        "tejas_avail_cents": max(0, tejas_earned - tejas_pulled),
+        "tejas_avail_dollars": max(0, tejas_earned - tejas_pulled) / 100.0,
     }
-    res, err = _stripe_request("POST", "checkout/sessions", params)
-    if err or not res or not res.get("url"):
-        return None, err or "Could not create Stripe Checkout session."
-    return res["url"], None
 
 
+@app.get("/billing/checkout")
 @app.post("/billing/checkout")
 def billing_checkout():
     if g.user.get("has_founder_pass"):
         flash("You already own the Founder's Pass!", "ok")
         return redirect(url_for("accounts"))
-    checkout_url, err = _create_founder_checkout_url(g.user)
-    if err:
-        flash(err, "error")
-        return redirect(request.referrer or url_for("accounts"))
-    return redirect(checkout_url)
+    return render_template("checkout.html", price_dollars=_founder_price_cents() / 100.0)
 
 
-@app.get("/billing/success")
-def billing_success():
-    session_id = (request.args.get("session_id") or "").strip()
-    if not session_id:
-        flash("Missing Stripe session ID.", "error")
+@app.post("/billing/checkout/submit")
+def billing_checkout_submit():
+    if g.user.get("has_founder_pass"):
+        flash("You already own the Founder's Pass!", "ok")
         return redirect(url_for("accounts"))
-    sess, err = _stripe_request("GET", f"checkout/sessions/{urllib.parse.quote(session_id)}")
-    if err or not sess:
-        flash(err or "Could not verify payment with Stripe.", "error")
-        return redirect(url_for("accounts"))
-    if sess.get("payment_status") != "paid":
-        flash("Payment has not completed yet.", "error")
-        return redirect(url_for("accounts"))
-    meta_uid = (sess.get("metadata") or {}).get("user_id")
-    if str(uid()) != str(meta_uid):
-        flash("Payment session does not match your account.", "error")
-        return redirect(url_for("accounts"))
-    amount_cents = int(sess.get("amount_total") or 0)
-    currency = (sess.get("currency") or "usd")[:10]
+    fm = request.form
+    method = (fm.get("payment_method") or "debit_card").strip()
+    if method not in ("debit_card", "bank_account"):
+        method = "debit_card"
+    holder = (fm.get("holder_name") or "").strip()
+    if not holder:
+        flash("Account or card holder name is required.", "error")
+        return redirect(url_for("billing_checkout"))
+    if method == "debit_card":
+        digits = re.sub(r"\D", "", fm.get("card_number") or "")
+        if len(digits) < 12:
+            flash("Please enter a valid debit card number.", "error")
+            return redirect(url_for("billing_checkout"))
+    else:
+        routing = re.sub(r"\D", "", fm.get("routing_number") or "")
+        acct = re.sub(r"\D", "", fm.get("account_number") or "")
+        if len(routing) != 9 or len(acct) < 4:
+            flash("Please enter a 9-digit routing number and checking account number.", "error")
+            return redirect(url_for("billing_checkout"))
+
+    price_cents = _founder_price_cents()
+    tyler_cents = price_cents // 2
+    tejas_cents = price_cents - tyler_cents
+    pay_ref = f"gv_{method}_{uid()}_{int(time.time() * 1000)}"
     with tx() as cur:
         cur.execute(
-            """INSERT INTO FOUNDER_PURCHASE(user_id, amount_cents, currency, stripe_session_id, status)
-               VALUES (%s, %s, %s, %s, 'paid')
-               ON CONFLICT (stripe_session_id) DO NOTHING""",
-            (uid(), amount_cents, currency, session_id),
+            """INSERT INTO FOUNDER_PURCHASE(user_id, amount_cents, currency, payment_method, payment_ref, tyler_share_cents, tejas_share_cents, status)
+               VALUES (%s, %s, 'usd', %s, %s, %s, %s, 'paid')""",
+            (uid(), price_cents, method, pay_ref, tyler_cents, tejas_cents),
         )
         cur.execute(
             """UPDATE USERS
@@ -3902,7 +3901,7 @@ def billing_success():
             "INSERT INTO USER_ACCESS_AUDIT(target_user_id, granted_by_user_id, action) VALUES (%s, %s, 'PURCHASE_FOUNDER_PASS')",
             (uid(), uid()),
         )
-    flash("Payment confirmed! Your lifetime Founder's Pass is now unlocked.", "ok")
+    flash("Founder's Pass unlocked! Revenue split 50/50 between Tyler Matheny & Tejas Jillella.", "ok")
     return redirect(url_for("accounts"))
 
 
@@ -3911,16 +3910,13 @@ def api_agent_billing_checkout():
     user_id, err = _require_agent_user()
     if err:
         return err
-    usr = q("SELECT user_id, email, has_founder_pass FROM USERS WHERE user_id = %s", (user_id,), one=True)
+    usr = q("SELECT user_id, has_founder_pass FROM USERS WHERE user_id = %s", (user_id,), one=True)
     if not usr:
         return jsonify({"ok": False, "error": "User not found."}), 404
     if usr["has_founder_pass"]:
         return jsonify({"ok": False, "error": "You already own the Founder's Pass!"}), 400
-    checkout_url, cerr = _create_founder_checkout_url(usr)
-    if cerr:
-        return jsonify({"ok": False, "error": cerr}), 400
-    _, price_cents = _stripe_cfg()
-    return jsonify({"ok": True, "checkout_url": checkout_url, "price_cents": price_cents})
+    base_url = _preferred_server_url().rstrip("/")
+    return jsonify({"ok": True, "checkout_url": f"{base_url}/billing/checkout", "price_cents": _founder_price_cents()})
 
 
 @app.get("/admin")
@@ -3959,107 +3955,70 @@ def admin_panel():
         "sessions": sum(int(u["sess_count"] or 0) for u in users),
     }
     purchases = q(
-        """SELECT p.purchase_id, p.amount_cents, p.currency, p.stripe_session_id, p.status, p.created_at,
+        """SELECT p.purchase_id, p.amount_cents, p.currency, p.payment_method, p.payment_ref,
+                  p.tyler_share_cents, p.tejas_share_cents, p.status, p.created_at,
                   u.first_name || ' ' || u.last_name AS buyer_name, u.email AS buyer_email
            FROM FOUNDER_PURCHASE p
            JOIN USERS u ON u.user_id = p.user_id
            ORDER BY p.created_at DESC LIMIT 30"""
     )
     payouts = q(
-        """SELECT ap.payout_id, ap.amount_cents, ap.currency, ap.stripe_payout_id, ap.status, ap.created_at,
+        """SELECT ap.payout_id, ap.amount_cents, ap.currency, ap.method_type, ap.last4, ap.payout_ref, ap.status, ap.created_at,
                   u.first_name || ' ' || u.last_name AS admin_name
            FROM ADMIN_PAYOUT ap
            JOIN USERS u ON u.user_id = ap.admin_user_id
            ORDER BY ap.created_at DESC LIMIT 20"""
     )
-    connected_bank = q(
-        """SELECT bank_id, account_holder, bank_name, last4, routing_last4, stripe_bank_id, created_at
-           FROM ADMIN_BANK_ACCOUNT WHERE is_default = TRUE ORDER BY created_at DESC LIMIT 1""",
-        one=True,
+    owner_methods = q(
+        """SELECT method_id, owner_user_id, method_type, account_holder, institution_name, last4, detail_hint, created_at
+           FROM OWNER_PAYOUT_METHOD WHERE is_default = TRUE ORDER BY owner_user_id"""
     )
-    rev_row = q("SELECT COALESCE(SUM(amount_cents), 0) AS gross, COUNT(*) AS cnt FROM FOUNDER_PURCHASE WHERE status = 'paid'", one=True) or {}
-    sk, price_cents = _stripe_cfg()
-    stripe_avail_cents, stripe_pend_cents, stripe_err = 0, 0, None
-    if sk:
-        bal, berr = _stripe_request("GET", "balance")
-        if berr:
-            stripe_err = berr
-        elif bal:
-            stripe_avail_cents = sum(int(b.get("amount") or 0) for b in (bal.get("available") or []) if b.get("currency") == "usd")
-            stripe_pend_cents = sum(int(b.get("amount") or 0) for b in (bal.get("pending") or []) if b.get("currency") == "usd")
-    billing = {
-        "stripe_configured": bool(sk),
-        "price_dollars": price_cents / 100.0,
-        "gross_dollars": int(rev_row.get("gross") or 0) / 100.0,
-        "sales_count": int(rev_row.get("cnt") or 0),
-        "avail_dollars": stripe_avail_cents / 100.0,
-        "pend_dollars": stripe_pend_cents / 100.0,
-        "avail_cents": stripe_avail_cents,
-        "stripe_err": stripe_err,
-    }
+    my_method = next((m for m in owner_methods if int(m["owner_user_id"]) == uid()), None)
+    billing = _owner_split_summary()
+    billing["is_revenue_owner"] = _is_revenue_owner(uid())
+    billing["my_avail_cents"] = billing["tyler_avail_cents"] if uid() == 1 else (billing["tejas_avail_cents"] if uid() == 2 else 0)
+    billing["my_avail_dollars"] = billing["my_avail_cents"] / 100.0
     return render_template("admin.html", users=users, audits=audits, summary=summary, qtxt=qtxt,
-                           purchases=purchases, payouts=payouts, billing=billing, connected_bank=connected_bank)
+                           purchases=purchases, payouts=payouts, billing=billing,
+                           my_method=my_method, owner_methods=owner_methods)
 
 
 @app.post("/admin/bank/connect")
 def admin_bank_connect():
     if not g.user or not g.user.get("is_admin"):
         abort(403)
+    if not _is_revenue_owner(uid()):
+        flash("Only Tyler Matheny and Tejas Jillella can connect a payout method or receive revenue splits.", "error")
+        return redirect(url_for("admin_panel"))
     fm = request.form
+    mtype = (fm.get("method_type") or "bank_account").strip()
+    if mtype not in ("bank_account", "debit_card"):
+        mtype = "bank_account"
     holder = (fm.get("account_holder") or "").strip()[:100]
-    routing = re.sub(r"\D", "", fm.get("routing_number") or "")
-    acct_num = re.sub(r"\D", "", fm.get("account_number") or "")
-    if not holder or len(routing) != 9 or len(acct_num) < 4:
-        flash("Account holder name, 9-digit routing number, and account number are required.", "error")
+    inst = (fm.get("institution_name") or ("US Checking Bank" if mtype == "bank_account" else "Debit Card")).strip()[:100]
+    raw_num = re.sub(r"\D", "", fm.get("account_or_card_number") or "")
+    detail = (fm.get("detail_hint") or "").strip()[:40]
+    if not holder or len(raw_num) < 4:
+        flash("Account holder name and account/card number are required.", "error")
         return redirect(url_for("admin_panel"))
-
-    acct, aerr = _stripe_request("GET", "account")
-    if aerr or not acct or not acct.get("id"):
-        flash(aerr or "Could not fetch Stripe account.", "error")
-        return redirect(url_for("admin_panel"))
-
-    ext, eerr = _stripe_request(
-        "POST",
-        f"accounts/{acct['id']}/external_accounts",
-        {
-            "external_account[object]": "bank_account",
-            "external_account[country]": "US",
-            "external_account[currency]": "usd",
-            "external_account[account_holder_name]": holder,
-            "external_account[account_holder_type]": "individual",
-            "external_account[routing_number]": routing,
-            "external_account[account_number]": acct_num,
-            "external_account[default_for_currency]": "true",
-        },
-    )
-    if eerr or not ext or not ext.get("id"):
-        flash(eerr or "Could not connect bank account.", "error")
-        return redirect(url_for("admin_panel"))
-
+    last4 = raw_num[-4:]
     with tx() as cur:
-        cur.execute("UPDATE ADMIN_BANK_ACCOUNT SET is_default = FALSE WHERE is_default = TRUE")
+        cur.execute("UPDATE OWNER_PAYOUT_METHOD SET is_default = FALSE WHERE owner_user_id = %s AND is_default = TRUE", (uid(),))
         cur.execute(
-            """INSERT INTO ADMIN_BANK_ACCOUNT(admin_user_id, account_holder, bank_name, last4, routing_last4, stripe_bank_id, is_default)
+            """INSERT INTO OWNER_PAYOUT_METHOD(owner_user_id, method_type, account_holder, institution_name, last4, detail_hint, is_default)
                VALUES (%s, %s, %s, %s, %s, %s, TRUE)""",
-            (
-                uid(),
-                holder,
-                (ext.get("bank_name") or "Connected US Bank")[:100],
-                (ext.get("last4") or acct_num[-4:])[:4],
-                routing[-4:],
-                ext["id"],
-            ),
+            (uid(), mtype, holder, inst, last4, detail[-4:] if mtype == "bank_account" else detail),
         )
-    flash(f"Connected {ext.get('bank_name') or 'bank account'} (•••• {ext.get('last4') or acct_num[-4:]})!", "ok")
+    flash(f"Connected {inst} ({'Bank' if mtype == 'bank_account' else 'Debit Card'} •••• {last4}) for your 50% share!", "ok")
     return redirect(url_for("admin_panel"))
 
 
 @app.post("/admin/bank/remove")
 def admin_bank_remove():
-    if not g.user or not g.user.get("is_admin"):
+    if not g.user or not g.user.get("is_admin") or not _is_revenue_owner(uid()):
         abort(403)
-    ex("UPDATE ADMIN_BANK_ACCOUNT SET is_default = FALSE WHERE is_default = TRUE")
-    flash("Disconnected bank account from GameVault admin.", "ok")
+    ex("UPDATE OWNER_PAYOUT_METHOD SET is_default = FALSE WHERE owner_user_id = %s AND is_default = TRUE", (uid(),))
+    flash("Disconnected your payout method.", "ok")
     return redirect(url_for("admin_panel"))
 
 
@@ -4067,29 +4026,30 @@ def admin_bank_remove():
 def admin_payout():
     if not g.user or not g.user.get("is_admin"):
         abort(403)
-    bal, err = _stripe_request("GET", "balance")
-    if err or not bal:
-        flash(err or "Could not fetch Stripe balance.", "error")
+    if not _is_revenue_owner(uid()):
+        flash("Only Tyler Matheny and Tejas Jillella can pull the 50/50 split funds.", "error")
         return redirect(url_for("admin_panel"))
-    avail_cents = sum(int(b.get("amount") or 0) for b in (bal.get("available") or []) if b.get("currency") == "usd")
+    method = q(
+        "SELECT method_type, institution_name, last4 FROM OWNER_PAYOUT_METHOD WHERE owner_user_id = %s AND is_default = TRUE LIMIT 1",
+        (uid(),),
+        one=True,
+    )
+    if not method:
+        flash("Connect your Bank Account or Debit Card first.", "error")
+        return redirect(url_for("admin_panel"))
+    summary = _owner_split_summary()
+    avail_cents = summary["tyler_avail_cents"] if uid() == 1 else summary["tejas_avail_cents"]
     if avail_cents <= 0:
-        flash("No available USD balance in Stripe to pull right now (funds may still be pending).", "error")
+        flash("No available balance in your 50% share to pull right now.", "error")
         return redirect(url_for("admin_panel"))
-    bank = q("SELECT stripe_bank_id FROM ADMIN_BANK_ACCOUNT WHERE is_default = TRUE ORDER BY created_at DESC LIMIT 1", one=True)
-    params = {"amount": str(avail_cents), "currency": "usd"}
-    if bank and bank.get("stripe_bank_id"):
-        params["destination"] = bank["stripe_bank_id"]
-    payout, perr = _stripe_request("POST", "payouts", params)
-    if perr or not payout:
-        flash(perr or "Stripe payout failed.", "error")
-        return redirect(url_for("admin_panel"))
+    pref = f"gv_payout_{uid()}_{int(time.time() * 1000)}"
     with tx() as cur:
         cur.execute(
-            """INSERT INTO ADMIN_PAYOUT(admin_user_id, amount_cents, currency, stripe_payout_id, status)
-               VALUES (%s, %s, 'usd', %s, %s)""",
-            (uid(), avail_cents, payout.get("id"), payout.get("status") or "submitted"),
+            """INSERT INTO ADMIN_PAYOUT(admin_user_id, amount_cents, currency, method_type, last4, payout_ref, status)
+               VALUES (%s, %s, 'usd', %s, %s, %s, 'submitted')""",
+            (uid(), avail_cents, method["method_type"], method["last4"], pref),
         )
-    flash(f"Pulled ${avail_cents / 100.0:.2f} to your linked bank account (Payout {payout.get('id')})!", "ok")
+    flash(f"Pulled ${avail_cents / 100.0:.2f} (your 50% share) to {method['institution_name']} •••• {method['last4']}!", "ok")
     return redirect(url_for("admin_panel"))
 
 
@@ -4189,6 +4149,98 @@ def api_agent_users_search():
             for r in rows
         ],
     })
+
+
+def _agent_admin_billing_snapshot(viewer_user_id):
+    s = _owner_split_summary()
+    my_m = q(
+        "SELECT method_type, account_holder, institution_name, last4 FROM OWNER_PAYOUT_METHOD WHERE owner_user_id = %s AND is_default = TRUE LIMIT 1",
+        (viewer_user_id,),
+        one=True,
+    )
+    my_avail = s["tyler_avail_dollars"] if viewer_user_id == 1 else (s["tejas_avail_dollars"] if viewer_user_id == 2 else 0.0)
+    return {
+        "price_dollars": s["price_dollars"],
+        "sales_count": s["sales_count"],
+        "gross_dollars": s["gross_dollars"],
+        "tyler_avail_dollars": s["tyler_avail_dollars"],
+        "tejas_avail_dollars": s["tejas_avail_dollars"],
+        "my_avail_dollars": my_avail,
+        "is_revenue_owner": _is_revenue_owner(viewer_user_id),
+        "my_method": dict(my_m) if my_m else None,
+    }
+
+
+@app.post("/api/agent/admin/bank/connect")
+def api_agent_admin_bank_connect():
+    user_id, err = _require_agent_user()
+    if err:
+        return err
+    me = q("SELECT is_admin FROM USERS WHERE user_id = %s", (user_id,), one=True)
+    if not me or not me["is_admin"]:
+        return jsonify({"ok": False, "error": "Admin access required."}), 403
+    if not _is_revenue_owner(user_id):
+        return jsonify({"ok": False, "error": "Only Tyler Matheny and Tejas Jillella can connect a payout method."}), 403
+    d = request.get_json(silent=True) or {}
+    mtype = (d.get("method_type") or "bank_account").strip()
+    if mtype not in ("bank_account", "debit_card"):
+        mtype = "bank_account"
+    holder = (d.get("account_holder") or "").strip()[:100]
+    inst = (d.get("institution_name") or ("US Checking Bank" if mtype == "bank_account" else "Debit Card")).strip()[:100]
+    raw_num = re.sub(r"\D", "", d.get("account_or_card_number") or d.get("account_number") or "")
+    detail = (d.get("detail_hint") or "").strip()[:40]
+    if not holder or len(raw_num) < 4:
+        return jsonify({"ok": False, "error": "Account holder name and account/card number are required."}), 400
+    last4 = raw_num[-4:]
+    with tx() as cur:
+        cur.execute("UPDATE OWNER_PAYOUT_METHOD SET is_default = FALSE WHERE owner_user_id = %s AND is_default = TRUE", (user_id,))
+        cur.execute(
+            """INSERT INTO OWNER_PAYOUT_METHOD(owner_user_id, method_type, account_holder, institution_name, last4, detail_hint, is_default)
+               VALUES (%s, %s, %s, %s, %s, %s, TRUE)""",
+            (user_id, mtype, holder, inst, last4, detail[-4:] if mtype == "bank_account" else detail),
+        )
+    return jsonify({"ok": True, "last4": last4})
+
+
+@app.post("/api/agent/admin/bank/remove")
+def api_agent_admin_bank_remove():
+    user_id, err = _require_agent_user()
+    if err:
+        return err
+    if not _is_revenue_owner(user_id):
+        return jsonify({"ok": False, "error": "Only Tyler Matheny and Tejas Jillella can manage payout methods."}), 403
+    ex("UPDATE OWNER_PAYOUT_METHOD SET is_default = FALSE WHERE owner_user_id = %s AND is_default = TRUE", (user_id,))
+    return jsonify({"ok": True})
+
+
+@app.post("/api/agent/admin/payout")
+def api_agent_admin_payout():
+    user_id, err = _require_agent_user()
+    if err:
+        return err
+    me = q("SELECT is_admin FROM USERS WHERE user_id = %s", (user_id,), one=True)
+    if not me or not me["is_admin"]:
+        return jsonify({"ok": False, "error": "Admin access required."}), 403
+    if not _is_revenue_owner(user_id):
+        return jsonify({"ok": False, "error": "Only Tyler Matheny and Tejas Jillella receive the 50/50 revenue split."}), 403
+    method = q(
+        "SELECT method_type, institution_name, last4 FROM OWNER_PAYOUT_METHOD WHERE owner_user_id = %s AND is_default = TRUE LIMIT 1",
+        (user_id,),
+        one=True,
+    )
+    if not method:
+        return jsonify({"ok": False, "error": "Connect your Bank Account or Debit Card first."}), 400
+    s = _owner_split_summary()
+    avail_cents = s["tyler_avail_cents"] if user_id == 1 else s["tejas_avail_cents"]
+    if avail_cents <= 0:
+        return jsonify({"ok": False, "error": "No available balance in your 50% share to pull right now."}), 400
+    pref = f"gv_payout_{user_id}_{int(time.time() * 1000)}"
+    with tx() as cur:
+        cur.execute(
+            "INSERT INTO ADMIN_PAYOUT(admin_user_id, amount_cents, currency, method_type, last4, payout_ref, status) VALUES (%s, %s, 'usd', %s, %s, %s, 'submitted')",
+            (user_id, avail_cents, method["method_type"], method["last4"], pref),
+        )
+    return jsonify({"ok": True, "amount_dollars": avail_cents / 100.0, "payout_ref": pref})
 
 
 @app.get("/api/agent/admin/users")

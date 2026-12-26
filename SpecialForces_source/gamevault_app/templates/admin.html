@@ -117,72 +117,77 @@
 <div class="card" style="margin-bottom:18px">
   <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12px">
     <div>
-      <h2 style="margin:0">Founder's Pass Revenue &amp; Bank Payouts</h2>
-      <div class="hint">
-        {% if billing.stripe_configured %}
-          Stripe connected · Pass price: ${{ '%.2f'|format(billing.price_dollars) }}
-        {% else %}
-          Stripe not connected yet — add <code>STRIPE_SECRET_KEY</code> to Vercel environment variables to enable live checkout &amp; payouts.
-        {% endif %}
-      </div>
+      <h2 style="margin:0">Founder's Pass Revenue (50/50 Split: Tyler Matheny &amp; Tejas Jillella)</h2>
+      <div class="hint">Pass price: ${{ '%.2f'|format(billing.price_dollars) }} · Split 50/50 exclusively between Tyler Matheny (#1) &amp; Tejas Jillella (#2). Other admins receive $0.00.</div>
     </div>
-    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-      <form class="inline" method="post" action="{{ url_for('admin_payout') }}" data-confirm="Pull your available Stripe USD balance (${{ '%.2f'|format(billing.avail_dollars) }}) to your linked bank account?">
-        <button class="btn primary" {{ 'disabled' if not billing.stripe_configured or billing.avail_cents <= 0 else '' }}>
-          Pull Available Balance (${{ '%.2f'|format(billing.avail_dollars) }})
-        </button>
-      </form>
-      <a href="https://dashboard.stripe.com/payouts" target="_blank" rel="noopener" class="btn sm ghost">Stripe Dashboard</a>
-    </div>
+    {% if billing.is_revenue_owner %}
+    <form class="inline" method="post" action="{{ url_for('admin_payout') }}" data-confirm="Pull your available 50% share (${{ '%.2f'|format(billing.my_avail_dollars) }}) to your connected payout method?">
+      <button class="btn primary" {{ 'disabled' if not my_method or billing.my_avail_cents <= 0 else '' }}>
+        Pull My 50% Share (${{ '%.2f'|format(billing.my_avail_dollars) }})
+      </button>
+    </form>
+    {% endif %}
   </div>
-  {% if billing.stripe_err %}<div class="flash error">{{ billing.stripe_err }}</div>{% endif %}
   <div class="spec-grid" style="margin-bottom:14px">
     <div class="spec-item"><div class="k">Total Sales</div><div class="v">{{ billing.sales_count }}</div></div>
     <div class="spec-item"><div class="k">Gross Revenue</div><div class="v">${{ '%.2f'|format(billing.gross_dollars) }}</div></div>
-    <div class="spec-item"><div class="k">Available to Pull</div><div class="v" style="color:var(--ok)">${{ '%.2f'|format(billing.avail_dollars) }}</div></div>
-    <div class="spec-item"><div class="k">Pending in Stripe</div><div class="v">${{ '%.2f'|format(billing.pend_dollars) }}</div></div>
+    <div class="spec-item"><div class="k">Tyler's 50% Available</div><div class="v" style="color:var(--ok)">${{ '%.2f'|format(billing.tyler_avail_dollars) }}</div></div>
+    <div class="spec-item"><div class="k">Tejas's 50% Available</div><div class="v" style="color:var(--ok)">${{ '%.2f'|format(billing.tejas_avail_dollars) }}</div></div>
   </div>
 
+  {% if billing.is_revenue_owner %}
   <div style="margin-bottom:16px;padding:14px;border-radius:10px;background:var(--bg2);border:1px solid var(--line)">
     <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:10px">
       <div>
-        <strong>Connected Payout Bank Account</strong>
-        {% if connected_bank %}
-          <div class="hint" style="color:var(--ok)">{{ connected_bank.bank_name }} · Account •••• {{ connected_bank.last4 }} (Routing •••• {{ connected_bank.routing_last4 }}) · Holder: {{ connected_bank.account_holder }}</div>
+        <strong>Your Payout Method (Bank Account or Debit Card)</strong>
+        {% if my_method %}
+          <div class="hint" style="color:var(--ok)">{{ my_method.institution_name }} ({{ 'Bank Account' if my_method.method_type == 'bank_account' else 'Debit Card' }}) · •••• {{ my_method.last4 }} · Holder: {{ my_method.account_holder }}</div>
         {% else %}
-          <div class="hint">Enter your US checking account below to connect it directly here (raw numbers are sent straight to Stripe over TLS and never stored in GameVault's database).</div>
+          <div class="hint">Connect your US Bank Account or Debit Card below to pull your 50% share.</div>
         {% endif %}
       </div>
-      {% if connected_bank %}
+      {% if my_method %}
       <form class="inline" method="post" action="{{ url_for('admin_bank_remove') }}">
         <button class="btn sm ghost">Change / Disconnect</button>
       </form>
       {% endif %}
     </div>
-    {% if not connected_bank %}
+    {% if not my_method %}
     <form method="post" action="{{ url_for('admin_bank_connect') }}" class="row" style="margin-top:8px">
-      <div class="field"><label>Account Holder Name</label><input type="text" name="account_holder" value="Tyler Matheny" required></div>
-      <div class="field"><label>9-Digit Routing Number</label><input type="text" name="routing_number" maxlength="9" placeholder="e.g. 110000000" required></div>
-      <div class="field"><label>Account Number</label><input type="password" name="account_number" placeholder="Checking account number" required></div>
-      <button class="btn primary">Connect Bank Account</button>
+      <div class="field"><label>Method</label>
+        <select name="method_type">
+          <option value="bank_account">Bank Account</option>
+          <option value="debit_card">Debit Card</option>
+        </select>
+      </div>
+      <div class="field"><label>Holder Name</label><input type="text" name="account_holder" value="{{ g.user.first_name }} {{ g.user.last_name }}" required></div>
+      <div class="field"><label>Bank / Card Name</label><input type="text" name="institution_name" placeholder="e.g. Chase, Visa Debit" required></div>
+      <div class="field"><label>Account or Card #</label><input type="password" name="account_or_card_number" placeholder="Account or Card number" required></div>
+      <div class="field"><label>Routing # or Exp</label><input type="text" name="detail_hint" placeholder="Routing or MM/YY"></div>
+      <button class="btn primary">Connect Payout Method</button>
     </form>
     {% endif %}
   </div>
+  {% else %}
+  <div class="hint" style="margin-bottom:14px">Note: Only Tyler Matheny (#1) and Tejas Jillella (#2) participate in the 50/50 revenue split and payouts.</div>
+  {% endif %}
+
   <div class="g2 grid">
     <div class="tablewrap">
       <h3>Recent Purchases</h3>
       <table>
-        <thead><tr><th>Date</th><th>Buyer</th><th>Amount</th><th>Status</th></tr></thead>
+        <thead><tr><th>Date</th><th>Buyer</th><th>Method</th><th>Total</th><th>Tyler / Tejas</th></tr></thead>
         <tbody>
           {% for p in purchases %}
           <tr>
             <td class="muted">{{ p.created_at.strftime('%b %d, %H:%M') }}</td>
             <td>{{ p.buyer_name }}</td>
+            <td><span class="tag">{{ 'Debit Card' if p.payment_method == 'debit_card' else 'Bank Account' }}</span></td>
             <td>${{ '%.2f'|format((p.amount_cents or 0) / 100.0) }}</td>
-            <td><span class="tag">{{ p.status }}</span></td>
+            <td class="muted">${{ '%.2f'|format((p.tyler_share_cents or 0) / 100.0) }} / ${{ '%.2f'|format((p.tejas_share_cents or 0) / 100.0) }}</td>
           </tr>
           {% else %}
-          <tr><td colspan="4" class="muted">No Founder's Pass purchases yet.</td></tr>
+          <tr><td colspan="5" class="muted">No Founder's Pass purchases yet.</td></tr>
           {% endfor %}
         </tbody>
       </table>
@@ -190,17 +195,18 @@
     <div class="tablewrap">
       <h3>Payout History</h3>
       <table>
-        <thead><tr><th>Date</th><th>Amount</th><th>Stripe Payout ID</th><th>Status</th></tr></thead>
+        <thead><tr><th>Date</th><th>Owner</th><th>Method</th><th>Amount</th><th>Status</th></tr></thead>
         <tbody>
           {% for po in payouts %}
           <tr>
             <td class="muted">{{ po.created_at.strftime('%b %d, %H:%M') }}</td>
+            <td>{{ po.admin_name }}</td>
+            <td>{{ 'Bank' if po.method_type == 'bank_account' else 'Debit' }} •••• {{ po.last4 }}</td>
             <td><strong>${{ '%.2f'|format((po.amount_cents or 0) / 100.0) }}</strong></td>
-            <td class="muted">{{ po.stripe_payout_id or '-' }}</td>
             <td><span class="tag">{{ po.status }}</span></td>
           </tr>
           {% else %}
-          <tr><td colspan="4" class="muted">No bank payouts triggered yet.</td></tr>
+          <tr><td colspan="5" class="muted">No payouts triggered yet.</td></tr>
           {% endfor %}
         </tbody>
       </table>
