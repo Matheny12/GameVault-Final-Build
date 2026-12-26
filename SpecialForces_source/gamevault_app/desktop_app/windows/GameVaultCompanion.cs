@@ -3519,12 +3519,14 @@ namespace GameVaultCompanion
 
             var syncTop = MakeCardPanel(10); syncTop.Dock = DockStyle.Fill;
             _lblSyncDetails = new Label { Dock = DockStyle.Fill, ForeColor = GvDarkTheme.Text, Font = new Font("Segoe UI", 8.5f) };
-            var syncBtns = new FlowLayoutPanel { Dock = DockStyle.Right, Width = 190, FlowDirection = FlowDirection.TopDown, WrapContents = false };
+            var syncBtns = new FlowLayoutPanel { Dock = DockStyle.Right, Width = 205, FlowDirection = FlowDirection.TopDown, WrapContents = false };
             var btnRepair = GvDarkTheme.MakeBtn("Enable Windows Auto-Start", true);
             btnRepair.Click += delegate { _bridge.RequestRepairStartup(); };
             var btnSyncUpdate = GvDarkTheme.MakeBtn("Grab Site Update Now", false);
             btnSyncUpdate.Click += delegate { CheckForUpdatesFromSite(); };
-            syncBtns.Controls.AddRange(new Control[] { btnRepair, btnSyncUpdate });
+            var btnSiteDl = GvDarkTheme.MakeBtn("Download Updates on Site", false);
+            btnSiteDl.Click += delegate { OpenUpdatesPage(); };
+            syncBtns.Controls.AddRange(new Control[] { btnRepair, btnSyncUpdate, btnSiteDl });
             syncTop.Controls.AddRange(new Control[] { _lblSyncDetails, syncBtns });
 
             acctTop.Controls.Add(profCard, 0, 0);
@@ -4811,11 +4813,18 @@ namespace GameVaultCompanion
             }
         }
 
+        private void OpenUpdatesPage()
+        {
+            string baseUrl = (_bridge.PublicUrl ?? GvConst.DefaultServerUrl).Trim().TrimEnd('/');
+            try { Process.Start(new ProcessStartInfo(baseUrl + "/monitor") { UseShellExecute = true }); } catch { }
+        }
+
         private void CheckForUpdatesFromSite()
         {
             if (_bridge.Api == null)
             {
-                MessageBox.Show(this, "API client is not ready yet.", "GameVault Updates", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                if (MessageBox.Show(this, "API client is not ready yet.\n\nOpen the website download page to grab the latest update?", "GameVault Updates", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) == DialogResult.Yes)
+                    OpenUpdatesPage();
                 return;
             }
             Cursor = Cursors.WaitCursor;
@@ -4824,7 +4833,8 @@ namespace GameVaultCompanion
                 var ver = _bridge.Api.Request("GET", "/api/agent/version", null);
                 if (ver == null || !GvJson.Bool(ver, "ok"))
                 {
-                    MessageBox.Show(this, "Could not reach " + _bridge.PublicUrl + " to check for updates.", "GameVault Updates", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    if (MessageBox.Show(this, "Could not reach " + _bridge.PublicUrl + " to check for updates.\n\nOpen the download page on the website instead?", "GameVault Updates", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) == DialogResult.Yes)
+                        OpenUpdatesPage();
                     return;
                 }
                 string rSha = GvJson.Str(ver, "windows_sha256");
@@ -4835,7 +4845,8 @@ namespace GameVaultCompanion
 
                 if (string.IsNullOrEmpty(rSha))
                 {
-                    MessageBox.Show(this, "The server did not publish a Windows update package.", "GameVault Updates", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    if (MessageBox.Show(this, "The server did not publish an auto-update package.\n\nOpen the download page on the website?", "GameVault Updates", MessageBoxButtons.YesNo, MessageBoxIcon.Information) == DialogResult.Yes)
+                        OpenUpdatesPage();
                     return;
                 }
                 if (!string.IsNullOrEmpty(localSha) && string.Equals(rSha, localSha, StringComparison.OrdinalIgnoreCase))
@@ -4855,7 +4866,8 @@ namespace GameVaultCompanion
                 }
                 else
                 {
-                    MessageBox.Show(this, "Failed to download or verify the update from the server.", "GameVault Updates", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    if (MessageBox.Show(this, "Auto-update failed to download or verify the update.\n\nOpen the website download page to install manually?", "GameVault Updates", MessageBoxButtons.YesNo, MessageBoxIcon.Error) == DialogResult.Yes)
+                        OpenUpdatesPage();
                 }
             }
             finally { Cursor = Cursors.Default; }

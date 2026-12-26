@@ -170,6 +170,8 @@ def _companion_update_info():
     lin_sha, _ = _file_sha256_and_size(desktop_packager.LINUX_X64_BIN)
     arm_sha, _ = _file_sha256_and_size(desktop_packager.OSX_ARM64_BIN)
     x64_sha, _ = _file_sha256_and_size(desktop_packager.OSX_X64_BIN)
+    mac_zip_path = os.path.join(desktop_packager.STATIC_DIR, "downloads", "GameVault-Companion-macOS.zip")
+    mac_zip_sha, mac_zip_size = _file_sha256_and_size(mac_zip_path)
     return {
         "version": COMPANION_VERSION,
         "windows_sha256": win_sha,
@@ -184,6 +186,9 @@ def _companion_update_info():
         "macos_arm64_url": f"{srv}/static/downloads/GameVaultCompanion-osx-arm64",
         "macos_x64_sha256": x64_sha,
         "macos_x64_url": f"{srv}/static/downloads/GameVaultCompanion-osx-x64",
+        "macos_zip_sha256": mac_zip_sha,
+        "macos_zip_size": mac_zip_size,
+        "macos_zip_url": f"{srv}/static/downloads/GameVault-Companion-macOS.zip",
     }
 
 

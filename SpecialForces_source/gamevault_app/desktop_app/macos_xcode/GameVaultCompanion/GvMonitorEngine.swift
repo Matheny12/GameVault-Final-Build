@@ -1,4 +1,5 @@
 import AppKit
+import CryptoKit
 import Foundation
 import ServiceManagement
 import SwiftUI
@@ -114,10 +115,13 @@ final class GvMonitorEngine: ObservableObject {
     private let overlay = GvMiniOverlayController()
     private var lastOverviewFetch: Date = .distantPast
     private var lastScanTime: Date = .distantPast
+    private var lastUpdateCheck: Date = .distantPast
+    private var isUpdating: Bool = false
     private var lastSessionSamples: Int = 0
     private var cpuAccum: Double = 0
     private var cachedSpecs: [String: Any]?
     private var pendingSessionsKey = "gv_mac_pending_sessions"
+    private let installedZipShaKey = "gv_mac_installed_zip_sha256"
 
     private static let excludedLaunchers: Set<String> = [
         "steam", "steam_osx", "steamwebhelper", "epicgameslauncher", "eadesktop", "origin",
@@ -434,6 +438,99 @@ final class GvMonitorEngine: ObservableObject {
         savePendingSessions(remaining)
     }
 
+    func openUpdatesPage() {
+        let base = serverUrl.trimmingCharacters(in: CharacterSet(charactersIn: "/ "))
+        if let url = URL(string: "\(base)/monitor") {
+            NSWorkspace.shared.open(url)
+        }
+    }
+
+    func checkForUpdates(manual: Bool) async {
+        guard !isUpdating else { return }
+        lastUpdateCheck = Date()
+        guard let ver = await api.request(method: "GET", path: "/api/agent/version"),
+              (ver["ok"] as? Bool) == true else {
+            if manual {
+                statusMessage = "Could not reach \(serverUrl) to check updates. Opening download page option available in Account & PCs."
+            }
+            return
+        }
+        let remoteSha = ((ver["macos_zip_sha256"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let dlUrlStr = (ver["macos_zip_url"] as? String) ?? "\(serverUrl)/static/downloads/GameVault-Companion-macOS.zip"
+        let rVer = (ver["version"] as? String) ?? "latest"
+        guard !remoteSha.isEmpty, let dlUrl = URL(string: dlUrlStr) else {
+            if manual { statusMessage = "No macOS auto-update package found on server — click Download Updates to grab it from the site." }
+            return
+        }
+
+        let currentSha = (UserDefaults.standard.string(forKey: installedZipShaKey) ?? "").lowercased()
+        if currentSha == remoteSha {
+            if manual { statusMessage = "You're up to date (v\(rVer) • \(remoteSha.prefix(8)))." }
+            return
+        }
+        // Only auto-update when idle (never interrupt an active game session).
+        if !manual && isPlaying { return }
+        // First run baseline: record current hash only if manual check hasn't requested force install.
+        if currentSha.isEmpty && !manual {
+            UserDefaults.standard.set(remoteSha, forKey: installedZipShaKey)
+            return
+        }
+
+        isUpdating = true
+        defer { isUpdating = false }
+        if manual { statusMessage = "Downloading update v\(rVer)..." }
+
+        do {
+            let (tmpData, resp) = try await URLSession.shared.data(from: dlUrl)
+            let status = (resp as? HTTPURLResponse)?.statusCode ?? 500
+            guard (200...299).contains(status), !tmpData.isEmpty else {
+                if manual { statusMessage = "Auto-update download failed (HTTP \(status)). Use Download Updates to get it from the site." }
+                return
+            }
+            let digest = SHA256.hash(data: tmpData).map { String(format: "%02x", $0) }.joined()
+            guard digest == remoteSha else {
+                if manual { statusMessage = "Update verification failed (SHA-256 mismatch). Use Download Updates on the site." }
+                return
+            }
+
+            let stageDir = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("gv-update-\(Int(Date().timeIntervalSince1970))")
+            try FileManager.default.createDirectory(at: stageDir, withIntermediateDirectories: true)
+            let zipPath = stageDir.appendingPathComponent("GameVault-Companion-macOS.zip")
+            try tmpData.write(to: zipPath)
+
+            let unzipRes = Self.runCmd("/usr/bin/unzip", ["-oq", zipPath.path, "-d", stageDir.path])
+            _ = unzipRes
+            let newApp = stageDir.appendingPathComponent("GameVault Companion.app")
+            guard FileManager.default.fileExists(atPath: newApp.path) else {
+                if manual { statusMessage = "Update zip did not contain GameVault Companion.app. Use Download Updates on the site." }
+                return
+            }
+
+            let targetApp = Bundle.main.bundleURL.pathExtension == "app"
+                ? Bundle.main.bundleURL.path
+                : "/Applications/GameVault Companion.app"
+            UserDefaults.standard.set(remoteSha, forKey: installedZipShaKey)
+
+            let pid = ProcessInfo.processInfo.processIdentifier
+            let script = """
+            while kill -0 \(pid) 2>/dev/null; do sleep 0.3; done
+            rm -rf "\(targetApp)"
+            ditto "\(newApp.path)" "\(targetApp)"
+            xattr -cr "\(targetApp)" 2>/dev/null || true
+            codesign --force --deep --sign - "\(targetApp)" 2>/dev/null || true
+            open "\(targetApp)"
+            rm -rf "\(stageDir.path)"
+            """
+            let sh = Process()
+            sh.executableURL = URL(fileURLWithPath: "/bin/sh")
+            sh.arguments = ["-c", script]
+            try sh.run()
+            NSApp.terminate(nil)
+        } catch {
+            if manual { statusMessage = "Auto-update failed: \(error.localizedDescription). Use Download Updates on the site." }
+        }
+    }
+
     func startLoop() {
         scanInstalledGames()
         timer?.invalidate()
@@ -442,7 +539,10 @@ final class GvMonitorEngine: ObservableObject {
                 await self?.tick()
             }
         }
-        Task { await refreshNow() }
+        Task {
+            await refreshNow()
+            await checkForUpdates(manual: false)
+        }
     }
 
     func refreshNow() async {
@@ -624,6 +724,9 @@ final class GvMonitorEngine: ObservableObject {
 
         if !agentKey.isEmpty && Date().timeIntervalSince(lastOverviewFetch) >= 6 {
             await refreshNow()
+        }
+        if Date().timeIntervalSince(lastUpdateCheck) >= 300 {
+            await checkForUpdates(manual: false)
         }
     }
 }

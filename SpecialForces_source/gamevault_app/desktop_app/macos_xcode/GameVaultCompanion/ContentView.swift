@@ -156,6 +156,7 @@ struct ContentView: View {
                 Button("Open Web App") {
                     if let url = URL(string: engine.serverUrl) { NSWorkspace.shared.open(url) }
                 }.buttonStyle(GvButtonStyle())
+                Button("Check Updates") { Task { await engine.checkForUpdates(manual: true) } }.buttonStyle(GvButtonStyle())
                 Button("Switch Account") { activeSheet = .signIn }.buttonStyle(GvButtonStyle())
                 Spacer()
             }
@@ -568,6 +569,8 @@ struct ContentView: View {
                     Spacer()
                     Button("Edit Profile") { activeSheet = .editProfile }.buttonStyle(GvButtonStyle())
                     Button("Change Password") { activeSheet = .changePassword }.buttonStyle(GvButtonStyle())
+                    Button("Check Updates") { Task { await engine.checkForUpdates(manual: true) } }.buttonStyle(GvButtonStyle())
+                    Button("Download Updates") { engine.openUpdatesPage() }.buttonStyle(GvButtonStyle(primary: true))
                     if !engine.hasFounderPass {
                         Button("Buy Founder's Pass") { Task { await engine.buyFounderPass() } }.buttonStyle(GvButtonStyle(primary: true))
                     }

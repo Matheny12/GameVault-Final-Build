@@ -542,6 +542,7 @@ public sealed class MainWindow : Window
         var syncBtns = new StackPanel { Spacing = 6, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0, 0, 0) };
         syncBtns.Children.Add(Ui.Btn("Scan Installed Games", () => _agent.CmdQ.Enqueue(("scan", "")), true));
         syncBtns.Children.Add(Ui.Btn("Grab Site Update Now", CheckUpdates));
+        syncBtns.Children.Add(Ui.Btn("Download Updates on Site", () => Ui.OpenUrl($"{_agent.Api.ServerUrl.TrimEnd('/')}/monitor")));
         var syncDock = new DockPanel();
         syncDock.Children.Add(syncBtns.WithDock(Dock.Right));
         syncDock.Children.Add(_lblSync);
@@ -705,18 +706,25 @@ public sealed class MainWindow : Window
 
     private async void CheckUpdates()
     {
+        var dlPage = $"{_agent.Api.ServerUrl.TrimEnd('/')}/monitor";
         var ver = _agent.Api.Request("GET", "/api/agent/version");
         if (ver == null || ver["ok"]?.GetValue<bool>() != true)
         {
-            await Ui.ShowMsg(this, "GameVault Updates", $"Could not reach {_agent.Api.ServerUrl}.");
+            if (await Ui.Confirm(this, "GameVault Updates", $"Could not reach {_agent.Api.ServerUrl}.\n\nOpen the website download page to update manually?"))
+                Ui.OpenUrl(dlPage);
             return;
         }
-        if (await Ui.Confirm(this, "GameVault Updates", $"Latest version on server: v{ver["version"]}. Download and restart if newer?"))
+        if (await Ui.Confirm(this, "GameVault Updates", $"Latest version on server: v{ver["version"]}. Download and install automatically if newer?"))
         {
             if (!_agent.TrySelfUpdate(ver, true))
-                await Ui.ShowMsg(this, "GameVault Updates", "You are already on the latest native build (or update skipped).");
+            {
+                if (await Ui.Confirm(this, "GameVault Updates", "Already up to date (or auto-update was skipped/failed).\n\nOpen the website download page anyway?"))
+                    Ui.OpenUrl(dlPage);
+            }
             else
+            {
                 Close();
+            }
         }
     }
 
