@@ -475,7 +475,7 @@ def resolve_agent_key(provided_key, users=None):
             if row and isinstance(row.get("data"), dict):
                 tok = str(row["data"].get("agent_token") or "")
                 if tok and secrets.compare_digest(tok, key):
-                    uid_val = int(row["data"].get("user_id") or (int(row["state_id"]) - USER_STATE_OFFSET))
+                    uid_val = int(row["state_id"]) - USER_STATE_OFFSET
                     if valid_uids is None or uid_val in valid_uids:
                         return "user", uid_val
         except Exception:
