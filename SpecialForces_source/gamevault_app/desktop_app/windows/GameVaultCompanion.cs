@@ -3080,10 +3080,10 @@ namespace GameVaultCompanion
             var p = MakeCardPanel(10);
             p.Dock = DockStyle.Fill;
             p.Margin = new Padding(0, 0, col < (totalCols - 1) ? 8 : 0, 0);
-            valLbl = new Label { Dock = DockStyle.Top, Height = 28, Font = new Font("Segoe UI", 14f, FontStyle.Bold), ForeColor = col == 0 ? GvDarkTheme.Accent : Color.White, Text = "-" };
-            var lbl = new Label { Dock = DockStyle.Bottom, Height = 18, Font = new Font("Segoe UI", 8f), ForeColor = GvDarkTheme.Muted, Text = caption };
-            p.Controls.Add(valLbl);
+            valLbl = new Label { Dock = DockStyle.Top, Height = 32, Font = new Font("Segoe UI", 14f, FontStyle.Bold), ForeColor = col == 0 ? GvDarkTheme.Accent : Color.White, Text = "-" };
+            var lbl = new Label { Dock = DockStyle.Fill, Font = new Font("Segoe UI", 8.5f), ForeColor = GvDarkTheme.Muted, Text = caption, TextAlign = ContentAlignment.BottomLeft };
             p.Controls.Add(lbl);
+            p.Controls.Add(valLbl);
             host.Controls.Add(p, col, 0);
         }
 
@@ -3171,7 +3171,7 @@ namespace GameVaultCompanion
 
             // 1. Dashboard Tab
             var tDash = new TabPage("Dashboard") { BackColor = GvDarkTheme.Bg, Padding = new Padding(12) };
-            var dashKpis = new TableLayoutPanel { Dock = DockStyle.Top, Height = 76, ColumnCount = 5, RowCount = 1 };
+            var dashKpis = new TableLayoutPanel { Dock = DockStyle.Top, Height = 92, ColumnCount = 5, RowCount = 1, Padding = new Padding(0, 0, 0, 8) };
             for (int i = 0; i < 5; i++) dashKpis.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 20f));
             MakeKpi(dashKpis, 0, "Total Titles", out _dashTotal);
             MakeKpi(dashKpis, 1, "Completion Rate", out _dashCompRate);
@@ -3209,7 +3209,7 @@ namespace GameVaultCompanion
             _lblGameSub = new Label { Dock = DockStyle.Fill, Font = new Font("Segoe UI", 9f), ForeColor = GvDarkTheme.Muted };
             liveBannerCard.Controls.AddRange(new Control[] { _lblGameSub, _lblGameTitle, _lblBanner });
 
-            var kpiRow = new TableLayoutPanel { Dock = DockStyle.Top, Height = 76, ColumnCount = 5, RowCount = 1, Padding = new Padding(0, 10, 0, 0) };
+            var kpiRow = new TableLayoutPanel { Dock = DockStyle.Top, Height = 96, ColumnCount = 5, RowCount = 1, Padding = new Padding(0, 10, 0, 0) };
             for (int i = 0; i < 5; i++) kpiRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 20f));
             MakeKpi(kpiRow, 0, "Live / Avg FPS", out _kpiFps);
             MakeKpi(kpiRow, 1, "Live / Avg CPU", out _kpiCpu);
