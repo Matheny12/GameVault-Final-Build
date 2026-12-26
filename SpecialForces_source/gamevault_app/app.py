@@ -212,6 +212,20 @@ def _is_local_agent_request():
     return False
 
 
+_BAN_COL_READY = False
+
+
+def _ensure_ban_column():
+    global _BAN_COL_READY
+    if _BAN_COL_READY:
+        return
+    try:
+        ex("ALTER TABLE USERS ADD COLUMN IF NOT EXISTS is_banned BOOLEAN NOT NULL DEFAULT FALSE")
+        _BAN_COL_READY = True
+    except Exception:
+        pass
+
+
 # ---------------------------------------------------------------- auth & current user
 @app.before_request
 def load_user():
@@ -224,17 +238,25 @@ def load_user():
         if request.endpoint == "static":
             return None
         return render_template("db_down.html", err=str(e)), 503
+    _ensure_ban_column()
     g.db_down = None
     g.agent_auth_mode = None
     g.agent_user_id = None
     cur_uid = session.get("user_id")
     g.user = q(
         """SELECT user_id, first_name, last_name, email, registered_date, last_login,
-                  is_admin, has_founder_pass, plan_tier, founder_granted_at
+                  is_admin, has_founder_pass, plan_tier, founder_granted_at,
+                  COALESCE(is_banned, FALSE) AS is_banned
            FROM USERS WHERE user_id = %s""",
         (cur_uid,),
         one=True,
     ) if cur_uid else None
+    if g.user and g.user.get("is_banned") and not _is_protected_owner(g.user):
+        session.pop("user_id", None)
+        session.pop("login_id", None)
+        g.user = None
+        if not request.path.startswith("/api/"):
+            flash("This account has been banned by an owner.", "error")
     if not g.user and cur_uid is not None:
         session.pop("user_id", None)
         session.pop("login_id", None)
@@ -303,12 +325,15 @@ def login():
         email = (request.form.get("email") or "").strip()
         password = request.form.get("password") or ""
         user = q(
-            "SELECT user_id, first_name, password_hash FROM USERS WHERE LOWER(email) = LOWER(%s)",
+            "SELECT user_id, first_name, last_name, password_hash, COALESCE(is_banned, FALSE) AS is_banned FROM USERS WHERE LOWER(email) = LOWER(%s)",
             (email,),
             one=True,
         )
         if not user or not check_password_hash(user["password_hash"], password):
             flash("Invalid email or password.", "error")
+            return render_template("login.html", email=email)
+        if user.get("is_banned") and not _is_protected_owner(user):
+            flash("This account has been banned by an owner.", "error")
             return render_template("login.html", email=email)
         _record_login(user["user_id"])
         flash(f"Welcome back, {user['first_name']}.", "ok")
@@ -1395,12 +1420,14 @@ def api_agent_login():
     if not email or not password:
         return jsonify({"ok": False, "error": "Email and password are required."}), 400
     user = q(
-        "SELECT user_id, first_name, last_name, password_hash, is_admin, has_founder_pass, plan_tier FROM USERS WHERE LOWER(email) = LOWER(%s)",
+        "SELECT user_id, first_name, last_name, password_hash, is_admin, has_founder_pass, plan_tier, COALESCE(is_banned, FALSE) AS is_banned FROM USERS WHERE LOWER(email) = LOWER(%s)",
         (email,),
         one=True,
     )
     if not user or not check_password_hash(user["password_hash"], password):
         return jsonify({"ok": False, "error": "Invalid email or password."}), 401
+    if user.get("is_banned") and not _is_protected_owner(user):
+        return jsonify({"ok": False, "error": "This account has been banned by an owner."}), 403
     token = monitor_service.get_or_create_user_agent_token(user["user_id"])
     uname = f"{user['first_name']} {user['last_name']}".strip() or "Player"
     return jsonify({
@@ -2543,16 +2570,19 @@ def api_agent_overview():
                 "user_id": au["user_id"],
                 "first_name": au["first_name"],
                 "last_name": au["last_name"],
+                "name": f"{au['first_name']} {au['last_name']}".strip(),
                 "email": au["email"],
                 "is_admin": bool(au["is_admin"]),
                 "has_founder_pass": bool(au["has_founder_pass"]),
+                "is_banned": bool(au.get("is_banned")),
                 "plan_tier": au["plan_tier"] or "free",
                 "rigs": int(au["rigs"] or 0),
                 "entries": int(au["entries"] or 0),
+                "games": int(au["entries"] or 0),
             }
             for au in q(
                 """SELECT u.user_id, u.first_name, u.last_name, u.email,
-                          u.is_admin, u.has_founder_pass, u.plan_tier,
+                          u.is_admin, u.has_founder_pass, COALESCE(u.is_banned, FALSE) AS is_banned, u.plan_tier,
                           (SELECT COUNT(*) FROM RIG_PROFILE r WHERE r.user_id = u.user_id) AS rigs,
                           (SELECT COUNT(*) FROM USER_LIB_ENTRY e WHERE e.user_id = u.user_id) AS entries
                    FROM USERS u ORDER BY u.user_id"""
@@ -3911,7 +3941,7 @@ def admin_panel():
         return redirect(url_for("dashboard"))
     qtxt = (request.args.get("q") or "").strip()
     sql = """SELECT u.user_id, u.first_name, u.last_name, u.email, u.registered_date, u.last_login,
-                    u.is_admin, u.has_founder_pass, u.plan_tier, u.founder_granted_at,
+                    u.is_admin, u.has_founder_pass, COALESCE(u.is_banned, FALSE) AS is_banned, u.plan_tier, u.founder_granted_at,
                     (SELECT COUNT(*) FROM RIG_PROFILE r WHERE r.user_id = u.user_id) AS rig_count,
                     (SELECT COUNT(*) FROM USER_LIB_ENTRY e WHERE e.user_id = u.user_id) AS lib_count,
                     (SELECT COUNT(*) FROM PLAY_SESSION s JOIN USER_LIB_ENTRY e ON e.entry_id = s.entry_id WHERE e.user_id = u.user_id) AS sess_count
@@ -4269,7 +4299,8 @@ def api_agent_admin_users():
     if not me or not me["is_admin"]:
         return jsonify({"ok": False, "error": "Admin access required."}), 403
     users = q(
-        """SELECT u.user_id, u.first_name, u.last_name, u.email, u.is_admin, u.has_founder_pass, u.plan_tier,
+        """SELECT u.user_id, u.first_name, u.last_name, u.email, u.is_admin, u.has_founder_pass,
+                  COALESCE(u.is_banned, FALSE) AS is_banned, u.plan_tier,
                   (SELECT COUNT(*) FROM RIG_PROFILE r WHERE r.user_id = u.user_id) AS rigs,
                   (SELECT COUNT(*) FROM USER_LIB_ENTRY e WHERE e.user_id = u.user_id) AS entries
            FROM USERS u ORDER BY u.user_id"""
@@ -4316,6 +4347,98 @@ def api_agent_admin_entitlement(target_id):
             (target_id, user_id, action),
         )
     return jsonify({"ok": True, "field": field, "value": new_val})
+
+
+def _ban_or_unban_user(target_id, actor_id):
+    row = q(
+        "SELECT user_id, first_name, last_name, COALESCE(is_banned, FALSE) AS is_banned FROM USERS WHERE user_id = %s",
+        (target_id,),
+        one=True,
+    )
+    if not row:
+        return None, "User not found.", 404
+    if _is_protected_owner(row):
+        return None, f"{row['first_name']} {row['last_name']} is a protected owner account and cannot be banned.", 403
+    new_ban = not bool(row["is_banned"])
+    with tx() as cur:
+        cur.execute("UPDATE USERS SET is_banned = %s WHERE user_id = %s", (new_ban, target_id))
+        if new_ban:
+            cur.execute(
+                """UPDATE USER_LOGIN SET is_active = FALSE, logged_out_at = COALESCE(logged_out_at, CURRENT_TIMESTAMP)
+                   WHERE user_id = %s AND is_active = TRUE""",
+                (target_id,),
+            )
+        cur.execute(
+            "INSERT INTO USER_ACCESS_AUDIT(target_user_id, granted_by_user_id, action) VALUES (%s, %s, %s)",
+            (target_id, actor_id, "BAN_USER" if new_ban else "UNBAN_USER"),
+        )
+    return {"row": row, "is_banned": new_ban}, None, 200
+
+
+def _remove_user_account(target_id):
+    row = q("SELECT user_id, first_name, last_name FROM USERS WHERE user_id = %s", (target_id,), one=True)
+    if not row:
+        return None, "User not found.", 404
+    if _is_protected_owner(row):
+        return None, f"{row['first_name']} {row['last_name']} is a protected owner account and cannot be removed.", 403
+    with tx() as cur:
+        cur.execute("DELETE FROM USER_ACCESS_AUDIT WHERE target_user_id = %s OR granted_by_user_id = %s", (target_id, target_id))
+        cur.execute("DELETE FROM FOUNDER_PURCHASE WHERE user_id = %s", (target_id,))
+        cur.execute("DELETE FROM USERS WHERE user_id = %s", (target_id,))
+    return row, None, 200
+
+
+@app.post("/admin/user/<int:target_id>/toggle-ban")
+def admin_toggle_ban(target_id):
+    if not g.user or not g.user.get("is_admin") or not _is_revenue_owner(uid()):
+        abort(403)
+    res, err, _ = _ban_or_unban_user(target_id, uid())
+    if err:
+        flash(err, "error")
+    else:
+        r = res["row"]
+        flash(f"{'Banned' if res['is_banned'] else 'Unbanned'} {r['first_name']} {r['last_name']}.", "ok")
+    return redirect(url_for("admin_panel"))
+
+
+@app.post("/admin/user/<int:target_id>/delete")
+def admin_delete_user(target_id):
+    if not g.user or not g.user.get("is_admin") or not _is_revenue_owner(uid()):
+        abort(403)
+    row, err, _ = _remove_user_account(target_id)
+    if err:
+        flash(err, "error")
+    else:
+        flash(f"Removed account #{row['user_id']} ({row['first_name']} {row['last_name']}).", "ok")
+    return redirect(url_for("admin_panel"))
+
+
+@app.post("/api/agent/admin/user/<int:target_id>/ban")
+def api_agent_admin_ban(target_id):
+    user_id, err = _require_agent_user()
+    if err:
+        return err
+    me = q("SELECT is_admin FROM USERS WHERE user_id = %s", (user_id,), one=True)
+    if not me or not me["is_admin"] or not _is_revenue_owner(user_id):
+        return jsonify({"ok": False, "error": "Only Tyler Matheny and Tejas Jillella can ban or unban accounts."}), 403
+    res, berr, code = _ban_or_unban_user(target_id, user_id)
+    if berr:
+        return jsonify({"ok": False, "error": berr}), code
+    return jsonify({"ok": True, "is_banned": res["is_banned"]})
+
+
+@app.post("/api/agent/admin/user/<int:target_id>/delete")
+def api_agent_admin_delete(target_id):
+    user_id, err = _require_agent_user()
+    if err:
+        return err
+    me = q("SELECT is_admin FROM USERS WHERE user_id = %s", (user_id,), one=True)
+    if not me or not me["is_admin"] or not _is_revenue_owner(user_id):
+        return jsonify({"ok": False, "error": "Only Tyler Matheny and Tejas Jillella can remove accounts."}), 403
+    row, derr, code = _remove_user_account(target_id)
+    if derr:
+        return jsonify({"ok": False, "error": derr}), code
+    return jsonify({"ok": True, "deleted_user_id": row["user_id"]})
 
 
 if __name__ == "__main__":

@@ -283,6 +283,8 @@ public sealed class MainWindow : Window
         var admBar = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Margin = new Thickness(0, 0, 0, 8) };
         admBar.Children.Add(Ui.Btn("Give / Revoke Founder Pass", () => ToggleEntitlement("has_founder_pass"), true));
         admBar.Children.Add(Ui.Btn("Make / Revoke Admin", () => ToggleEntitlement("is_admin")));
+        admBar.Children.Add(Ui.Btn("Ban / Unban", BanOrUnbanUser));
+        admBar.Children.Add(Ui.Btn("Remove Account", RemoveUserAccount));
         admBar.Children.Add(Ui.Btn("Connect Bank / Debit", async () => await Ui.OpenBankDebitModal(this, ApiAction)));
         admBar.Children.Add(Ui.Btn("Pull My 50% Share", PullShare, true));
         admBar.Children.Add(Ui.Btn("Search Accounts", async () => await Ui.OpenSearchUsersModal(this, _agent.Api)));
@@ -291,7 +293,7 @@ public sealed class MainWindow : Window
         _admBill = new TextBlock { Text = "", Foreground = GvTheme.Text, FontSize = 12, FontWeight = FontWeight.Bold, Margin = new Thickness(4, 0, 4, 8) };
         DockPanel.SetDock(_admBill, Dock.Top);
         admPage.Children.Add(_admBill);
-        _trAdmin = new DarkTable(new[] { "ID", "User", "Email", "Plan", "Admin", "Founder Pass", "Rigs", "Games" }, new[] { 55, 160, 210, 85, 70, 100, 55, 65 });
+        _trAdmin = new DarkTable(new[] { "ID", "User", "Email", "Plan", "Admin", "Founder Pass", "Status", "Rigs", "Games" }, new[] { 50, 145, 195, 80, 65, 95, 75, 50, 60 });
         admPage.Children.Add(_trAdmin.Container);
         _tabs["Admin"] = (null, admPage);
 
@@ -579,6 +581,7 @@ public sealed class MainWindow : Window
                 $"#{x["user_id"]}", $"{x["name"]}", $"{x["email"]}", $"{x["plan_tier"]}",
                 x["is_admin"]?.GetValue<bool>() == true ? "Admin" : "-",
                 x["has_founder_pass"]?.GetValue<bool>() == true ? "Unlocked" : "Locked",
+                x["is_banned"]?.GetValue<bool>() == true ? "Banned" : "Active",
                 $"{x["rigs"]}", $"{x["games"]}"
             }).ToList());
         }
@@ -803,6 +806,37 @@ public sealed class MainWindow : Window
             return;
         }
         ApiAction("POST", $"/api/agent/admin/user/{u["user_id"]}/entitlement", new JsonObject { ["field"] = field });
+    }
+
+    private void BanOrUnbanUser()
+    {
+        int i = _trAdmin.SelectedIndex;
+        if (i < 0 || i >= _admin.Count) return;
+        var u = _admin[i];
+        int uid = u["user_id"]?.GetValue<int>() ?? 0;
+        string nm = u["name"]?.ToString() ?? "";
+        if (uid == 1 || uid == 2 || nm.Equals("Tyler Matheny", StringComparison.OrdinalIgnoreCase) || nm.Equals("Tejas Jillella", StringComparison.OrdinalIgnoreCase))
+        {
+            _ = Ui.ShowMsg(this, "GameVault Admin", $"{nm} is a protected owner account and cannot be banned.");
+            return;
+        }
+        ApiAction("POST", $"/api/agent/admin/user/{uid}/ban");
+    }
+
+    private async void RemoveUserAccount()
+    {
+        int i = _trAdmin.SelectedIndex;
+        if (i < 0 || i >= _admin.Count) return;
+        var u = _admin[i];
+        int uid = u["user_id"]?.GetValue<int>() ?? 0;
+        string nm = u["name"]?.ToString() ?? "";
+        if (uid == 1 || uid == 2 || nm.Equals("Tyler Matheny", StringComparison.OrdinalIgnoreCase) || nm.Equals("Tejas Jillella", StringComparison.OrdinalIgnoreCase))
+        {
+            _ = Ui.ShowMsg(this, "GameVault Admin", $"{nm} is a protected owner account and cannot be removed.");
+            return;
+        }
+        if (await Ui.Confirm(this, "Confirm Remove Account", $"Permanently remove #{uid} ({nm}) and all its data?"))
+            ApiAction("POST", $"/api/agent/admin/user/{uid}/delete", new JsonObject(), "Account removed.");
     }
 
     private async void PullShare()

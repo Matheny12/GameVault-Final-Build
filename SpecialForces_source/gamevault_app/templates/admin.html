@@ -54,6 +54,7 @@
           <th>Founder's Pass</th>
           <th>Rigs</th>
           <th>Games</th>
+          <th>Status</th>
           <th>Actions</th>
         </tr>
       </thead>
@@ -86,8 +87,18 @@
           </td>
           <td>{{ u.rig_count }}</td>
           <td>{{ u.lib_count }}</td>
+          <td>
+            {% if u.is_banned %}
+            <span class="tag"
+              style="background:rgba(248,113,113,.18);color:#f87171;border:1px solid rgba(248,113,113,.4)">Banned</span>
+            {% else %}
+            <span style="color:var(--green);font-weight:600">Active</span>
+            {% endif %}
+          </td>
           <td style="display:flex;gap:8px;flex-wrap:wrap">
-            {% set is_owner = (u.user_id in (1, 2)) or ((u.first_name ~ ' ' ~ u.last_name)|lower in ('tyler matheny', 'tejas jillella')) %}
+            {% set is_owner = (u.user_id == 1) or ((u.first_name ~ ' ' ~ u.last_name)|lower == 'tyler matheny') %}
+            {% set is_owner = (u.user_id in (1, 2)) or ((u.first_name ~ ' ' ~ u.last_name)|lower in ('tyler matheny',
+            'tejas jillella')) %}
             {% if is_owner %}
             <span class="tag"
               style="background:rgba(251,191,36,.15);color:#fbbf24;border:1px solid rgba(251,191,36,.35)">Protected
@@ -105,6 +116,19 @@
               </button>
             </form>
             {% endif %}
+            {% if g.user.user_id in (1, 2) or ((g.user.first_name ~ ' ' ~ g.user.last_name)|lower in ('tyler matheny',
+            'tejas jillella')) %}
+            <form class="inline" method="post" action="{{ url_for('admin_toggle_ban', target_id=u.user_id) }}">
+              <button class="btn sm {{ 'primary' if u.is_banned else 'ghost' }}">
+                {{ "Unban" if u.is_banned else "Ban" }}
+              </button>
+            </form>
+            <form class="inline" method="post" action="{{ url_for('admin_delete_user', target_id=u.user_id) }}"
+              data-confirm="Permanently remove account #{{ u.user_id }} ({{ u.first_name }} {{ u.last_name }}) and all its data?">
+              <button class="btn sm"
+                style="background:rgba(248,113,113,.2);color:#fca5a5;border:1px solid rgba(248,113,113,.45)">Remove</button>
+            </form>
+            {% endif %}
             {% endif %}
           </td>
         </tr>
@@ -118,32 +142,49 @@
   <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12px">
     <div>
       <h2 style="margin:0">Founder's Pass Revenue (50/50 Split: Tyler Matheny &amp; Tejas Jillella)</h2>
-      <div class="hint">Pass price: ${{ '%.2f'|format(billing.price_dollars) }} · Split 50/50 exclusively between Tyler Matheny (#1) &amp; Tejas Jillella (#2). Other admins receive $0.00.</div>
+      <div class="hint">Pass price: ${{ '%.2f'|format(billing.price_dollars) }} · Split 50/50 exclusively between Tyler
+        Matheny (#1) &amp; Tejas Jillella (#2). Other admins receive $0.00.</div>
     </div>
     {% if billing.is_revenue_owner %}
-    <form class="inline" method="post" action="{{ url_for('admin_payout') }}" data-confirm="Pull your available 50% share (${{ '%.2f'|format(billing.my_avail_dollars) }}) to your connected payout method?">
-      <button class="btn primary" {{ 'disabled' if not my_method or billing.my_avail_cents <= 0 else '' }}>
+    <form class="inline" method="post" action="{{ url_for('admin_payout') }}"
+      data-confirm="Pull your available 50% share (${{ '%.2f'|format(billing.my_avail_dollars) }}) to your connected payout method?">
+      <button class="btn primary" {{ 'disabled' if not my_method or billing.my_avail_cents <=0 else '' }}>
         Pull My 50% Share (${{ '%.2f'|format(billing.my_avail_dollars) }})
       </button>
     </form>
     {% endif %}
   </div>
   <div class="spec-grid" style="margin-bottom:14px">
-    <div class="spec-item"><div class="k">Total Sales</div><div class="v">{{ billing.sales_count }}</div></div>
-    <div class="spec-item"><div class="k">Gross Revenue</div><div class="v">${{ '%.2f'|format(billing.gross_dollars) }}</div></div>
-    <div class="spec-item"><div class="k">Tyler's 50% Available</div><div class="v" style="color:var(--ok)">${{ '%.2f'|format(billing.tyler_avail_dollars) }}</div></div>
-    <div class="spec-item"><div class="k">Tejas's 50% Available</div><div class="v" style="color:var(--ok)">${{ '%.2f'|format(billing.tejas_avail_dollars) }}</div></div>
+    <div class="spec-item">
+      <div class="k">Total Sales</div>
+      <div class="v">{{ billing.sales_count }}</div>
+    </div>
+    <div class="spec-item">
+      <div class="k">Gross Revenue</div>
+      <div class="v">${{ '%.2f'|format(billing.gross_dollars) }}</div>
+    </div>
+    <div class="spec-item">
+      <div class="k">Tyler's 50% Available</div>
+      <div class="v" style="color:var(--ok)">${{ '%.2f'|format(billing.tyler_avail_dollars) }}</div>
+    </div>
+    <div class="spec-item">
+      <div class="k">Tejas's 50% Available</div>
+      <div class="v" style="color:var(--ok)">${{ '%.2f'|format(billing.tejas_avail_dollars) }}</div>
+    </div>
   </div>
 
   {% if billing.is_revenue_owner %}
   <div style="margin-bottom:16px;padding:14px;border-radius:10px;background:var(--bg2);border:1px solid var(--line)">
-    <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:10px">
+    <div
+      style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:10px">
       <div>
         <strong>Your Payout Method (Bank Account or Debit Card)</strong>
         {% if my_method %}
-          <div class="hint" style="color:var(--ok)">{{ my_method.institution_name }} ({{ 'Bank Account' if my_method.method_type == 'bank_account' else 'Debit Card' }}) · •••• {{ my_method.last4 }} · Holder: {{ my_method.account_holder }}</div>
+        <div class="hint" style="color:var(--ok)">{{ my_method.institution_name }} ({{ 'Bank Account' if
+          my_method.method_type == 'bank_account' else 'Debit Card' }}) · •••• {{ my_method.last4 }} · Holder: {{
+          my_method.account_holder }}</div>
         {% else %}
-          <div class="hint">Connect your US Bank Account or Debit Card below to pull your 50% share.</div>
+        <div class="hint">Connect your US Bank Account or Debit Card below to pull your 50% share.</div>
         {% endif %}
       </div>
       {% if my_method %}
@@ -154,46 +195,66 @@
     </div>
     {% if not my_method %}
     <div style="display:flex;gap:8px;margin-top:8px;margin-bottom:12px">
-      <button type="button" class="btn sm primary" id="tabBtnBank" onclick="switchPayoutScreen('bank_account')">Bank Account</button>
-      <button type="button" class="btn sm ghost" id="tabBtnDebit" onclick="switchPayoutScreen('debit_card')">Debit Card</button>
+      <button type="button" class="btn sm primary" id="tabBtnBank" onclick="switchPayoutScreen('bank_account')">Bank
+        Account</button>
+      <button type="button" class="btn sm ghost" id="tabBtnDebit" onclick="switchPayoutScreen('debit_card')">Debit
+        Card</button>
     </div>
     <form method="post" action="{{ url_for('admin_bank_connect') }}" id="screenBank" class="row">
       <input type="hidden" name="method_type" value="bank_account">
-      <div class="field"><label>Account Holder Name</label><input type="text" name="account_holder" value="{{ g.user.first_name }} {{ g.user.last_name }}" required></div>
-      <div class="field"><label>Bank Name</label><input type="text" name="institution_name" placeholder="e.g. Chase, Bank of America" required></div>
-      <div class="field"><label>9-Digit Routing Number</label><input type="text" name="detail_hint" maxlength="9" placeholder="9-digit routing #" required></div>
-      <div class="field"><label>Checking Account Number</label><input type="password" name="account_or_card_number" placeholder="Checking account #" required></div>
+      <div class="field"><label>Account Holder Name</label><input type="text" name="account_holder"
+          value="{{ g.user.first_name }} {{ g.user.last_name }}" required></div>
+      <div class="field"><label>Bank Name</label><input type="text" name="institution_name"
+          placeholder="e.g. Chase, Bank of America" required></div>
+      <div class="field"><label>9-Digit Routing Number</label><input type="text" name="detail_hint" maxlength="9"
+          placeholder="9-digit routing #" required></div>
+      <div class="field"><label>Checking Account Number</label><input type="password" name="account_or_card_number"
+          placeholder="Checking account #" required></div>
       <button class="btn primary">Connect Bank Account</button>
     </form>
     <form method="post" action="{{ url_for('admin_bank_connect') }}" id="screenDebit" class="row" style="display:none">
       <input type="hidden" name="method_type" value="debit_card">
-      <div class="field"><label>Card Holder Name</label><input type="text" name="account_holder" value="{{ g.user.first_name }} {{ g.user.last_name }}" required></div>
-      <div class="field"><label>Card / Bank Name</label><input type="text" name="institution_name" placeholder="e.g. Visa Debit, Chase Debit" required></div>
-      <div class="field"><label>Debit Card Number</label><input type="password" name="account_or_card_number" placeholder="•••• •••• •••• ••••" required></div>
-      <div class="field" style="max-width:130px"><label>Exp (MM/YY)</label><input type="text" name="detail_hint" maxlength="5" placeholder="12/28" required></div>
-      <div class="field" style="max-width:140px"><label>Security Code (CVV)</label><input type="password" name="security_code" maxlength="4" placeholder="123" required></div>
+      <div class="field"><label>Card Holder Name</label><input type="text" name="account_holder"
+          value="{{ g.user.first_name }} {{ g.user.last_name }}" required></div>
+      <div class="field"><label>Card / Bank Name</label><input type="text" name="institution_name"
+          placeholder="e.g. Visa Debit, Chase Debit" required></div>
+      <div class="field"><label>Debit Card Number</label><input type="password" name="account_or_card_number"
+          placeholder="•••• •••• •••• ••••" required></div>
+      <div class="field" style="max-width:130px"><label>Exp (MM/YY)</label><input type="text" name="detail_hint"
+          maxlength="5" placeholder="12/28" required></div>
+      <div class="field" style="max-width:140px"><label>Security Code (CVV)</label><input type="password"
+          name="security_code" maxlength="4" placeholder="123" required></div>
       <button class="btn primary">Connect Debit Card</button>
     </form>
     <script>
-    function switchPayoutScreen(mode) {
-      var isBank = mode === 'bank_account';
-      document.getElementById('screenBank').style.display = isBank ? '' : 'none';
-      document.getElementById('screenDebit').style.display = isBank ? 'none' : '';
-      document.getElementById('tabBtnBank').className = 'btn sm ' + (isBank ? 'primary' : 'ghost');
-      document.getElementById('tabBtnDebit').className = 'btn sm ' + (isBank ? 'ghost' : 'primary');
-    }
+      function switchPayoutScreen(mode) {
+        var isBank = mode === 'bank_account';
+        document.getElementById('screenBank').style.display = isBank ? '' : 'none';
+        document.getElementById('screenDebit').style.display = isBank ? 'none' : '';
+        document.getElementById('tabBtnBank').className = 'btn sm ' + (isBank ? 'primary' : 'ghost');
+        document.getElementById('tabBtnDebit').className = 'btn sm ' + (isBank ? 'ghost' : 'primary');
+      }
     </script>
     {% endif %}
   </div>
   {% else %}
-  <div class="hint" style="margin-bottom:14px">Note: Only Tyler Matheny (#1) and Tejas Jillella (#2) participate in the 50/50 revenue split and payouts.</div>
+  <div class="hint" style="margin-bottom:14px">Note: Only Tyler Matheny (#1) and Tejas Jillella (#2) participate in the
+    50/50 revenue split and payouts.</div>
   {% endif %}
 
   <div class="g2 grid">
     <div class="tablewrap">
       <h3>Recent Purchases</h3>
       <table>
-        <thead><tr><th>Date</th><th>Buyer</th><th>Method</th><th>Total</th><th>Tyler / Tejas</th></tr></thead>
+        <thead>
+          <tr>
+            <th>Date</th>
+            <th>Buyer</th>
+            <th>Method</th>
+            <th>Total</th>
+            <th>Tyler / Tejas</th>
+          </tr>
+        </thead>
         <tbody>
           {% for p in purchases %}
           <tr>
@@ -201,10 +262,13 @@
             <td>{{ p.buyer_name }}</td>
             <td><span class="tag">{{ 'Debit Card' if p.payment_method == 'debit_card' else 'Bank Account' }}</span></td>
             <td>${{ '%.2f'|format((p.amount_cents or 0) / 100.0) }}</td>
-            <td class="muted">${{ '%.2f'|format((p.tyler_share_cents or 0) / 100.0) }} / ${{ '%.2f'|format((p.tejas_share_cents or 0) / 100.0) }}</td>
+            <td class="muted">${{ '%.2f'|format((p.tyler_share_cents or 0) / 100.0) }} / ${{
+              '%.2f'|format((p.tejas_share_cents or 0) / 100.0) }}</td>
           </tr>
           {% else %}
-          <tr><td colspan="5" class="muted">No Founder's Pass purchases yet.</td></tr>
+          <tr>
+            <td colspan="5" class="muted">No Founder's Pass purchases yet.</td>
+          </tr>
           {% endfor %}
         </tbody>
       </table>
@@ -212,7 +276,15 @@
     <div class="tablewrap">
       <h3>Payout History</h3>
       <table>
-        <thead><tr><th>Date</th><th>Owner</th><th>Method</th><th>Amount</th><th>Status</th></tr></thead>
+        <thead>
+          <tr>
+            <th>Date</th>
+            <th>Owner</th>
+            <th>Method</th>
+            <th>Amount</th>
+            <th>Status</th>
+          </tr>
+        </thead>
         <tbody>
           {% for po in payouts %}
           <tr>
@@ -223,7 +295,9 @@
             <td><span class="tag">{{ po.status }}</span></td>
           </tr>
           {% else %}
-          <tr><td colspan="5" class="muted">No payouts triggered yet.</td></tr>
+          <tr>
+            <td colspan="5" class="muted">No payouts triggered yet.</td>
+          </tr>
           {% endfor %}
         </tbody>
       </table>

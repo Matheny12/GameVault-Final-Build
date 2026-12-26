@@ -1909,8 +1909,33 @@ def run_tk_companion(agent):
         if messagebox.askyesno("Confirm Payout", "Pull your available 50% share to your connected Bank Account or Debit Card?", parent=root):
             api_action("POST", "/api/agent/admin/payout", {}, "Your 50% share payout was submitted!")
 
+    def on_adm_ban():
+        i = selected_idx(tr_admin)
+        if i < 0 or i >= len(state_cache["admin"]):
+            return
+        u = state_cache["admin"][i]
+        full = f"{u.get('first_name', '')} {u.get('last_name', '')}".strip()
+        if u.get("user_id") in (1, 2) or full.lower() in ("tyler matheny", "tejas jillella"):
+            messagebox.showinfo("GameVault Admin", f"{full} is a protected owner account and cannot be banned.", parent=root)
+            return
+        api_action("POST", f"/api/agent/admin/user/{u['user_id']}/ban", {})
+
+    def on_adm_remove():
+        i = selected_idx(tr_admin)
+        if i < 0 or i >= len(state_cache["admin"]):
+            return
+        u = state_cache["admin"][i]
+        full = f"{u.get('first_name', '')} {u.get('last_name', '')}".strip()
+        if u.get("user_id") in (1, 2) or full.lower() in ("tyler matheny", "tejas jillella"):
+            messagebox.showinfo("GameVault Admin", f"{full} is a protected owner account and cannot be removed.", parent=root)
+            return
+        if messagebox.askyesno("Confirm Remove Account", f"Permanently remove #{u['user_id']} ({full}) and all its data?", parent=root):
+            api_action("POST", f"/api/agent/admin/user/{u['user_id']}/delete", {}, "Account removed.")
+
     dark_btn(adm_bar, "Give / Revoke Founder Pass", lambda: on_adm_toggle("has_founder_pass"), primary=True, padx=10, pady=4).pack(side="left", padx=4)
     dark_btn(adm_bar, "Make / Revoke Admin", lambda: on_adm_toggle("is_admin"), padx=10, pady=4).pack(side="left", padx=4)
+    dark_btn(adm_bar, "Ban / Unban", on_adm_ban, padx=10, pady=4).pack(side="left", padx=4)
+    dark_btn(adm_bar, "Remove Account", on_adm_remove, padx=10, pady=4).pack(side="left", padx=4)
     dark_btn(adm_bar, "Connect Bank / Debit", on_adm_bank, padx=10, pady=4).pack(side="left", padx=4)
     dark_btn(adm_bar, "Pull My 50% Share", on_adm_payout, primary=True, padx=10, pady=4).pack(side="left", padx=4)
     lbl_adm_bill = tk.Label(t_admin, text="", bg=CARD, fg=TEXT, font=("Segoe UI", 9, "bold"), anchor="w", padx=10, pady=6)

@@ -3466,15 +3466,19 @@ namespace GameVaultCompanion
             btnAdmBank.Click += delegate { ShowConnectBankDialog(); };
             var btnAdmPayout = GvDarkTheme.MakeBtn("Pull My 50% Share", true);
             btnAdmPayout.Click += delegate { PullAdminPayout(); };
+            var btnAdmBan = GvDarkTheme.MakeBtn("Ban / Unban", false);
+            btnAdmBan.Click += delegate { BanOrUnbanSelectedUser(); };
+            var btnAdmRemove = GvDarkTheme.MakeBtn("Remove Account", false);
+            btnAdmRemove.Click += delegate { RemoveSelectedUser(); };
             admBar.Controls.AddRange(new Control[] {
                 new Label { Text = "Search Account:", AutoSize = true, ForeColor = GvDarkTheme.Muted, Margin = new Padding(0, 7, 4, 0) },
-                _txtAdminSearch, btnAdmFounder, btnAdmRole, btnAdmBank, btnAdmPayout
+                _txtAdminSearch, btnAdmFounder, btnAdmRole, btnAdmBan, btnAdmRemove, btnAdmBank, btnAdmPayout
             });
             var admBillCard = MakeCardPanel(8); admBillCard.Dock = DockStyle.Top; admBillCard.Height = 46;
             _lblAdminBilling = new Label { Dock = DockStyle.Fill, ForeColor = GvDarkTheme.Text, Font = new Font("Segoe UI", 8.5f, FontStyle.Bold), Text = "Revenue & Bank Payouts: Loading..." };
             admBillCard.Controls.Add(_lblAdminBilling);
             var admCard = MakeCardPanel(8); admCard.Dock = DockStyle.Fill;
-            _dgAdminUsers = GvDarkTheme.MakeGrid(new string[] { "ID", "User", "Email", "Plan", "Admin", "Founder Pass", "Rigs", "Games" }, new int[] { 6, 18, 24, 10, 10, 14, 9, 9 });
+            _dgAdminUsers = GvDarkTheme.MakeGrid(new string[] { "ID", "User", "Email", "Plan", "Admin", "Founder Pass", "Status", "Rigs", "Games" }, new int[] { 6, 17, 22, 9, 8, 12, 10, 8, 8 });
             admCard.Controls.Add(_dgAdminUsers);
             _tAdmin.Controls.AddRange(new Control[] { admCard, admBillCard, admBar });
 
@@ -4456,6 +4460,38 @@ namespace GameVaultCompanion
             ApiAction("POST", "/api/agent/admin/user/" + targetId + "/entitlement", new Dictionary<string, object> { { "field", field } }, null);
         }
 
+        private void BanOrUnbanSelectedUser()
+        {
+            int idx = SelectedIndex(_dgAdminUsers, _adminUserItems.Count);
+            if (idx < 0) { MessageBox.Show(this, "Select a user row first.", "GameVault Admin"); return; }
+            var target = _adminUserItems[idx];
+            int targetId = GvJson.Int(target, "user_id", 0);
+            string fullName = (GvJson.Str(target, "first_name") + " " + GvJson.Str(target, "last_name")).Trim();
+            if (targetId == 1 || targetId == 2 || fullName.Equals("Tyler Matheny", StringComparison.OrdinalIgnoreCase) || fullName.Equals("Tejas Jillella", StringComparison.OrdinalIgnoreCase))
+            {
+                MessageBox.Show(this, fullName + " is a protected owner account and cannot be banned.", "GameVault Admin", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+            ApiAction("POST", "/api/agent/admin/user/" + targetId + "/ban", new Dictionary<string, object>(), null);
+        }
+
+        private void RemoveSelectedUser()
+        {
+            int idx = SelectedIndex(_dgAdminUsers, _adminUserItems.Count);
+            if (idx < 0) { MessageBox.Show(this, "Select a user row first.", "GameVault Admin"); return; }
+            var target = _adminUserItems[idx];
+            int targetId = GvJson.Int(target, "user_id", 0);
+            string fullName = (GvJson.Str(target, "first_name") + " " + GvJson.Str(target, "last_name")).Trim();
+            if (targetId == 1 || targetId == 2 || fullName.Equals("Tyler Matheny", StringComparison.OrdinalIgnoreCase) || fullName.Equals("Tejas Jillella", StringComparison.OrdinalIgnoreCase))
+            {
+                MessageBox.Show(this, fullName + " is a protected owner account and cannot be removed.", "GameVault Admin", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+            if (MessageBox.Show(this, "Permanently remove #" + targetId + " (" + fullName + ") and all its data?", "Confirm Remove Account", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes)
+                return;
+            ApiAction("POST", "/api/agent/admin/user/" + targetId + "/delete", new Dictionary<string, object>(), "Account removed.");
+        }
+
         private void ShowConnectBankDialog()
         {
             using (var dlg = GvModal.CreateDialog("Connect Bank Account or Debit Card", 450, 390))
@@ -4540,6 +4576,7 @@ namespace GameVaultCompanion
                     GvJson.Bool(au, "has_founder_pass") ? "Founder" : "Free",
                     GvJson.Bool(au, "is_admin") ? "Yes" : "No",
                     GvJson.Bool(au, "has_founder_pass") ? "Unlocked" : "Locked",
+                    GvJson.Bool(au, "is_banned") ? "Banned" : "Active",
                     GvJson.Int(au, "rigs", 0).ToString(),
                     GvJson.Int(au, "entries", 0).ToString()
                 });
