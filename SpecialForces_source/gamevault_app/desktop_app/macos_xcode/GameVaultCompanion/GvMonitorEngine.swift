@@ -154,6 +154,18 @@ final class GvMonitorEngine: ObservableObject {
         }
     }
 
+    func buyFounderPass() async {
+        guard let res = await api.request(method: "POST", path: "/api/agent/billing/checkout", body: [:]) else {
+            statusMessage = "Could not reach server."
+            return
+        }
+        if (res["ok"] as? Bool) == true, let urlStr = res["checkout_url"] as? String, let url = URL(string: urlStr) {
+            NSWorkspace.shared.open(url)
+        } else {
+            statusMessage = (res["error"] as? String) ?? "Checkout unavailable."
+        }
+    }
+
     func postAction(_ path: String, body: [String: Any]) async -> (Bool, String?) {
         let res = await api.request(method: "POST", path: path, body: body)
         if (res?["ok"] as? Bool) == true {

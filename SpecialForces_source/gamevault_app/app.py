@@ -7,7 +7,9 @@ import json
 import os
 import re
 import time
+import urllib.error
 import urllib.parse
+import urllib.request
 from contextlib import contextmanager
 from datetime import datetime
 
@@ -3795,6 +3797,132 @@ def _is_agent_founder(user_id):
     return bool(row and (row["is_admin"] or row["has_founder_pass"]))
 
 
+def _stripe_cfg():
+    sk = (os.environ.get("STRIPE_SECRET_KEY") or "").strip()
+    try:
+        price_cents = max(100, int(os.environ.get("FOUNDER_PASS_PRICE_CENTS", "4900")))
+    except ValueError:
+        price_cents = 4900
+    return sk, price_cents
+
+
+def _stripe_request(method, endpoint, params=None):
+    sk, _ = _stripe_cfg()
+    if not sk:
+        return None, "Stripe is not configured yet (set STRIPE_SECRET_KEY in Vercel environment variables)."
+    url = f"https://api.stripe.com/v1/{endpoint.lstrip('/')}"
+    data = urllib.parse.urlencode(params).encode("utf-8") if (method == "POST" and params) else None
+    req = urllib.request.Request(url, data=data, method=method)
+    req.add_header("Authorization", f"Bearer {sk}")
+    if data is not None:
+        req.add_header("Content-Type", "application/x-www-form-urlencoded")
+    try:
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            return json.loads(resp.read().decode("utf-8")), None
+    except urllib.error.HTTPError as e:
+        try:
+            body = json.loads(e.read().decode("utf-8"))
+            return None, (body.get("error") or {}).get("message") or f"Stripe HTTP {e.code}"
+        except Exception:
+            return None, f"Stripe HTTP {e.code}"
+    except Exception as e:
+        return None, str(e)
+
+
+def _create_founder_checkout_url(user_row):
+    sk, price_cents = _stripe_cfg()
+    if not sk:
+        return None, "Stripe checkout is not configured yet. Ask the admin to set STRIPE_SECRET_KEY."
+    base_url = _preferred_server_url().rstrip("/")
+    params = {
+        "mode": "payment",
+        "success_url": f"{base_url}/billing/success?session_id={{CHECKOUT_SESSION_ID}}",
+        "cancel_url": f"{base_url}/accounts",
+        "customer_email": user_row["email"],
+        "line_items[0][price_data][currency]": "usd",
+        "line_items[0][price_data][unit_amount]": str(price_cents),
+        "line_items[0][price_data][product_data][name]": "GameVault Founder's Pass (Lifetime)",
+        "line_items[0][price_data][product_data][description]": "Unlimited PCs, Performance Analytics, Unlimited Watchers & Friends, and Founder Badge.",
+        "line_items[0][quantity]": "1",
+        "metadata[user_id]": str(user_row["user_id"]),
+    }
+    res, err = _stripe_request("POST", "checkout/sessions", params)
+    if err or not res or not res.get("url"):
+        return None, err or "Could not create Stripe Checkout session."
+    return res["url"], None
+
+
+@app.post("/billing/checkout")
+def billing_checkout():
+    if g.user.get("has_founder_pass"):
+        flash("You already own the Founder's Pass!", "ok")
+        return redirect(url_for("accounts"))
+    checkout_url, err = _create_founder_checkout_url(g.user)
+    if err:
+        flash(err, "error")
+        return redirect(request.referrer or url_for("accounts"))
+    return redirect(checkout_url)
+
+
+@app.get("/billing/success")
+def billing_success():
+    session_id = (request.args.get("session_id") or "").strip()
+    if not session_id:
+        flash("Missing Stripe session ID.", "error")
+        return redirect(url_for("accounts"))
+    sess, err = _stripe_request("GET", f"checkout/sessions/{urllib.parse.quote(session_id)}")
+    if err or not sess:
+        flash(err or "Could not verify payment with Stripe.", "error")
+        return redirect(url_for("accounts"))
+    if sess.get("payment_status") != "paid":
+        flash("Payment has not completed yet.", "error")
+        return redirect(url_for("accounts"))
+    meta_uid = (sess.get("metadata") or {}).get("user_id")
+    if str(uid()) != str(meta_uid):
+        flash("Payment session does not match your account.", "error")
+        return redirect(url_for("accounts"))
+    amount_cents = int(sess.get("amount_total") or 0)
+    currency = (sess.get("currency") or "usd")[:10]
+    with tx() as cur:
+        cur.execute(
+            """INSERT INTO FOUNDER_PURCHASE(user_id, amount_cents, currency, stripe_session_id, status)
+               VALUES (%s, %s, %s, %s, 'paid')
+               ON CONFLICT (stripe_session_id) DO NOTHING""",
+            (uid(), amount_cents, currency, session_id),
+        )
+        cur.execute(
+            """UPDATE USERS
+               SET has_founder_pass = TRUE,
+                   plan_tier = 'founder',
+                   founder_granted_at = COALESCE(founder_granted_at, CURRENT_TIMESTAMP)
+               WHERE user_id = %s""",
+            (uid(),),
+        )
+        cur.execute(
+            "INSERT INTO USER_ACCESS_AUDIT(target_user_id, granted_by_user_id, action) VALUES (%s, %s, 'PURCHASE_FOUNDER_PASS')",
+            (uid(), uid()),
+        )
+    flash("Payment confirmed! Your lifetime Founder's Pass is now unlocked.", "ok")
+    return redirect(url_for("accounts"))
+
+
+@app.post("/api/agent/billing/checkout")
+def api_agent_billing_checkout():
+    user_id, err = _require_agent_user()
+    if err:
+        return err
+    usr = q("SELECT user_id, email, has_founder_pass FROM USERS WHERE user_id = %s", (user_id,), one=True)
+    if not usr:
+        return jsonify({"ok": False, "error": "User not found."}), 404
+    if usr["has_founder_pass"]:
+        return jsonify({"ok": False, "error": "You already own the Founder's Pass!"}), 400
+    checkout_url, cerr = _create_founder_checkout_url(usr)
+    if cerr:
+        return jsonify({"ok": False, "error": cerr}), 400
+    _, price_cents = _stripe_cfg()
+    return jsonify({"ok": True, "checkout_url": checkout_url, "price_cents": price_cents})
+
+
 @app.get("/admin")
 def admin_panel():
     if not g.user or not g.user.get("is_admin"):
@@ -3830,7 +3958,68 @@ def admin_panel():
         "rigs": sum(int(u["rig_count"] or 0) for u in users),
         "sessions": sum(int(u["sess_count"] or 0) for u in users),
     }
-    return render_template("admin.html", users=users, audits=audits, summary=summary, qtxt=qtxt)
+    purchases = q(
+        """SELECT p.purchase_id, p.amount_cents, p.currency, p.stripe_session_id, p.status, p.created_at,
+                  u.first_name || ' ' || u.last_name AS buyer_name, u.email AS buyer_email
+           FROM FOUNDER_PURCHASE p
+           JOIN USERS u ON u.user_id = p.user_id
+           ORDER BY p.created_at DESC LIMIT 30"""
+    )
+    payouts = q(
+        """SELECT ap.payout_id, ap.amount_cents, ap.currency, ap.stripe_payout_id, ap.status, ap.created_at,
+                  u.first_name || ' ' || u.last_name AS admin_name
+           FROM ADMIN_PAYOUT ap
+           JOIN USERS u ON u.user_id = ap.admin_user_id
+           ORDER BY ap.created_at DESC LIMIT 20"""
+    )
+    rev_row = q("SELECT COALESCE(SUM(amount_cents), 0) AS gross, COUNT(*) AS cnt FROM FOUNDER_PURCHASE WHERE status = 'paid'", one=True) or {}
+    sk, price_cents = _stripe_cfg()
+    stripe_avail_cents, stripe_pend_cents, stripe_err = 0, 0, None
+    if sk:
+        bal, berr = _stripe_request("GET", "balance")
+        if berr:
+            stripe_err = berr
+        elif bal:
+            stripe_avail_cents = sum(int(b.get("amount") or 0) for b in (bal.get("available") or []) if b.get("currency") == "usd")
+            stripe_pend_cents = sum(int(b.get("amount") or 0) for b in (bal.get("pending") or []) if b.get("currency") == "usd")
+    billing = {
+        "stripe_configured": bool(sk),
+        "price_dollars": price_cents / 100.0,
+        "gross_dollars": int(rev_row.get("gross") or 0) / 100.0,
+        "sales_count": int(rev_row.get("cnt") or 0),
+        "avail_dollars": stripe_avail_cents / 100.0,
+        "pend_dollars": stripe_pend_cents / 100.0,
+        "avail_cents": stripe_avail_cents,
+        "stripe_err": stripe_err,
+    }
+    return render_template("admin.html", users=users, audits=audits, summary=summary, qtxt=qtxt,
+                           purchases=purchases, payouts=payouts, billing=billing)
+
+
+@app.post("/admin/payout")
+def admin_payout():
+    if not g.user or not g.user.get("is_admin"):
+        abort(403)
+    bal, err = _stripe_request("GET", "balance")
+    if err or not bal:
+        flash(err or "Could not fetch Stripe balance.", "error")
+        return redirect(url_for("admin_panel"))
+    avail_cents = sum(int(b.get("amount") or 0) for b in (bal.get("available") or []) if b.get("currency") == "usd")
+    if avail_cents <= 0:
+        flash("No available USD balance in Stripe to pull right now (funds may still be pending).", "error")
+        return redirect(url_for("admin_panel"))
+    payout, perr = _stripe_request("POST", "payouts", {"amount": str(avail_cents), "currency": "usd"})
+    if perr or not payout:
+        flash(perr or "Stripe payout failed.", "error")
+        return redirect(url_for("admin_panel"))
+    with tx() as cur:
+        cur.execute(
+            """INSERT INTO ADMIN_PAYOUT(admin_user_id, amount_cents, currency, stripe_payout_id, status)
+               VALUES (%s, %s, 'usd', %s, %s)""",
+            (uid(), avail_cents, payout.get("id"), payout.get("status") or "submitted"),
+        )
+    flash(f"Pulled ${avail_cents / 100.0:.2f} to your linked bank account (Payout {payout.get('id')})!", "ok")
+    return redirect(url_for("admin_panel"))
 
 
 def _is_protected_owner(row):

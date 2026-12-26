@@ -1,6 +1,6 @@
 {% extends "base.html" %}{% block title %}Performance{% endblock %}{% block content %}
 <h1>Performance analysis</h1><p class="sub">Find out what's holding each game back, and whether a driver or patch made things worse.</p>
-{% if founder_locked %}<div class="card empty"><h3>Founder's Pass Required</h3><p class="muted">Per-rig bottleneck analysis and driver/game-patch FPS regression tracking are unlocked with the <strong>Founder's Pass</strong>.</p></div>
+{% if founder_locked %}<div class="card empty"><h3>Founder's Pass Required</h3><p class="muted">Per-rig bottleneck analysis and driver/game-patch FPS regression tracking are unlocked with the <strong>Founder's Pass</strong>.</p><form class="inline" method="post" action="{{ url_for('billing_checkout') }}" style="margin-top:12px"><button class="btn primary">Buy Founder's Pass</button></form></div>
 {% elif not rigs %}<div class="card empty">Add a rig under <a href="{{ url_for('accounts') }}">Account &amp; Rigs</a> and log some sessions to see analysis here.</div>
 {% else %}
 <form class="card" method="get" style="margin-bottom:18px"><div class="row">

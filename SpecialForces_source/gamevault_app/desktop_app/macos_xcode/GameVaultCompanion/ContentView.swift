@@ -366,6 +366,12 @@ struct ContentView: View {
                             .font(.system(size: 12)).foregroundColor(GvTheme.muted)
                     }
                     Spacer()
+                    if !engine.hasFounderPass {
+                        Button("Buy Founder's Pass") {
+                            Task { await engine.buyFounderPass() }
+                        }
+                        .buttonStyle(GvButtonStyle(primary: true))
+                    }
                     Toggle("Start at Login", isOn: Binding(
                         get: { engine.launchAtLogin },
                         set: { engine.toggleLoginItem($0) }

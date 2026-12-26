@@ -4,76 +4,95 @@
 <div class="page-head">
   <div>
     <h1>Admin Console — Access &amp; Founder's Pass</h1>
-    <p class="muted">Manage administrator privileges and grant or revoke lifetime Founder's Pass access across Web, Windows, and Apple apps.</p>
+    <p class="muted">Manage administrator privileges and grant or revoke lifetime Founder's Pass access across Web,
+      Windows, and Apple apps.</p>
   </div>
 </div>
 
 <div class="kpis" style="margin-bottom:18px">
-  <div class="kpi card"><div class="v">{{ summary.total_users }}</div><div class="l">Total Users</div></div>
-  <div class="kpi card"><div class="v" style="color:#fbbf24">{{ summary.admins }}</div><div class="l">Admins</div></div>
-  <div class="kpi card"><div class="v" style="color:var(--accent)">{{ summary.founders }}</div><div class="l">Founder's Pass Holders</div></div>
-  <div class="kpi card"><div class="v">{{ summary.rigs }}</div><div class="l">Registered Rigs</div></div>
-  <div class="kpi card"><div class="v">{{ summary.sessions }}</div><div class="l">Total Sessions</div></div>
+  <div class="kpi card">
+    <div class="v">{{ summary.total_users }}</div>
+    <div class="l">Total Users</div>
+  </div>
+  <div class="kpi card">
+    <div class="v" style="color:#fbbf24">{{ summary.admins }}</div>
+    <div class="l">Admins</div>
+  </div>
+  <div class="kpi card">
+    <div class="v" style="color:var(--accent)">{{ summary.founders }}</div>
+    <div class="l">Founder's Pass Holders</div>
+  </div>
+  <div class="kpi card">
+    <div class="v">{{ summary.rigs }}</div>
+    <div class="l">Registered Rigs</div>
+  </div>
+  <div class="kpi card">
+    <div class="v">{{ summary.sessions }}</div>
+    <div class="l">Total Sessions</div>
+  </div>
 </div>
 
 <div class="card" style="margin-bottom:18px">
   <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12px">
     <h2 style="margin:0">Users &amp; Entitlements</h2>
     <form method="get" action="{{ url_for('admin_panel') }}" style="display:flex;gap:8px;align-items:center">
-      <input type="text" name="q" value="{{ qtxt or '' }}" placeholder="Search name, email, or #ID..." style="min-width:240px">
+      <input type="text" name="q" value="{{ qtxt or '' }}" placeholder="Search name, email, or #ID..."
+        style="min-width:240px">
       <button class="btn sm primary">Search</button>
       {% if qtxt %}<a href="{{ url_for('admin_panel') }}" class="btn sm ghost">Clear</a>{% endif %}
     </form>
   </div>
   <div class="tablewrap">
-  <table>
-    <thead>
-      <tr>
-        <th>ID</th>
-        <th>User</th>
-        <th>Email</th>
-        <th>Plan</th>
-        <th>Admin</th>
-        <th>Founder's Pass</th>
-        <th>Rigs</th>
-        <th>Games</th>
-        <th>Actions</th>
-      </tr>
-    </thead>
-    <tbody>
-      {% for u in users %}
-      <tr>
-        <td>#{{ u.user_id }}</td>
-        <td><strong>{{ u.first_name }} {{ u.last_name }}</strong></td>
-        <td class="muted">{{ u.email }}</td>
-        <td>
-          {% if u.has_founder_pass %}
+    <table>
+      <thead>
+        <tr>
+          <th>ID</th>
+          <th>User</th>
+          <th>Email</th>
+          <th>Plan</th>
+          <th>Admin</th>
+          <th>Founder's Pass</th>
+          <th>Rigs</th>
+          <th>Games</th>
+          <th>Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for u in users %}
+        <tr>
+          <td>#{{ u.user_id }}</td>
+          <td><strong>{{ u.first_name }} {{ u.last_name }}</strong></td>
+          <td class="muted">{{ u.email }}</td>
+          <td>
+            {% if u.has_founder_pass %}
             <span class="tag" style="background:var(--accent);color:#fff">Founder</span>
-          {% else %}
+            {% else %}
             <span class="tag">Free</span>
-          {% endif %}
-        </td>
-        <td>
-          {% if u.is_admin %}
+            {% endif %}
+          </td>
+          <td>
+            {% if u.is_admin %}
             <span class="tag" style="background:#f59e0b;color:#0b1020;font-weight:700">Admin</span>
-          {% else %}
+            {% else %}
             <span class="muted">No</span>
-          {% endif %}
-        </td>
-        <td>
-          {% if u.has_founder_pass %}
+            {% endif %}
+          </td>
+          <td>
+            {% if u.has_founder_pass %}
             <span style="color:var(--green);font-weight:600">Unlocked</span>
-          {% else %}
+            {% else %}
             <span class="muted">Locked</span>
-          {% endif %}
-        </td>
-        <td>{{ u.rig_count }}</td>
-        <td>{{ u.lib_count }}</td>
-        <td style="display:flex;gap:8px;flex-wrap:wrap">
-          {% set is_owner = (u.user_id == 1) or ((u.first_name ~ ' ' ~ u.last_name)|lower == 'tyler matheny') %}
-          {% if is_owner %}
-            <span class="tag" style="background:rgba(251,191,36,.15);color:#fbbf24;border:1px solid rgba(251,191,36,.35)">Protected Owner</span>
-          {% else %}
+            {% endif %}
+          </td>
+          <td>{{ u.rig_count }}</td>
+          <td>{{ u.lib_count }}</td>
+          <td style="display:flex;gap:8px;flex-wrap:wrap">
+            {% set is_owner = (u.user_id == 1) or ((u.first_name ~ ' ' ~ u.last_name)|lower == 'tyler matheny') %}
+            {% if is_owner %}
+            <span class="tag"
+              style="background:rgba(251,191,36,.15);color:#fbbf24;border:1px solid rgba(251,191,36,.35)">Protected
+              Owner</span>
+            {% else %}
             <form class="inline" method="post" action="{{ url_for('admin_toggle_founder', target_id=u.user_id) }}">
               <button class="btn sm {{ 'ghost' if u.has_founder_pass else 'primary' }}">
                 {{ "Revoke Founder Pass" if u.has_founder_pass else "Give Founder Pass" }}
@@ -86,35 +105,110 @@
               </button>
             </form>
             {% endif %}
-          {% endif %}
-        </td>
-      </tr>
-      {% endfor %}
-    </tbody>
-  </table>
+            {% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<div class="card" style="margin-bottom:18px">
+  <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12px">
+    <div>
+      <h2 style="margin:0">Founder's Pass Revenue &amp; Bank Payouts</h2>
+      <div class="hint">
+        {% if billing.stripe_configured %}
+          Stripe connected · Pass price: ${{ '%.2f'|format(billing.price_dollars) }}
+        {% else %}
+          Stripe not connected yet — add <code>STRIPE_SECRET_KEY</code> to Vercel environment variables to enable live checkout &amp; payouts.
+        {% endif %}
+      </div>
+    </div>
+    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+      <form class="inline" method="post" action="{{ url_for('admin_payout') }}" data-confirm="Pull your available Stripe USD balance (${{ '%.2f'|format(billing.avail_dollars) }}) to your linked bank account?">
+        <button class="btn primary" {{ 'disabled' if not billing.stripe_configured or billing.avail_cents <= 0 else '' }}>
+          Pull Available Balance (${{ '%.2f'|format(billing.avail_dollars) }})
+        </button>
+      </form>
+      <a href="https://dashboard.stripe.com/payouts" target="_blank" rel="noopener" class="btn sm ghost">Stripe Dashboard</a>
+    </div>
+  </div>
+  {% if billing.stripe_err %}<div class="flash error">{{ billing.stripe_err }}</div>{% endif %}
+  <div class="spec-grid" style="margin-bottom:14px">
+    <div class="spec-item"><div class="k">Total Sales</div><div class="v">{{ billing.sales_count }}</div></div>
+    <div class="spec-item"><div class="k">Gross Revenue</div><div class="v">${{ '%.2f'|format(billing.gross_dollars) }}</div></div>
+    <div class="spec-item"><div class="k">Available to Pull</div><div class="v" style="color:var(--ok)">${{ '%.2f'|format(billing.avail_dollars) }}</div></div>
+    <div class="spec-item"><div class="k">Pending in Stripe</div><div class="v">${{ '%.2f'|format(billing.pend_dollars) }}</div></div>
+  </div>
+  <div class="g2 grid">
+    <div class="tablewrap">
+      <h3>Recent Purchases</h3>
+      <table>
+        <thead><tr><th>Date</th><th>Buyer</th><th>Amount</th><th>Status</th></tr></thead>
+        <tbody>
+          {% for p in purchases %}
+          <tr>
+            <td class="muted">{{ p.created_at.strftime('%b %d, %H:%M') }}</td>
+            <td>{{ p.buyer_name }}</td>
+            <td>${{ '%.2f'|format((p.amount_cents or 0) / 100.0) }}</td>
+            <td><span class="tag">{{ p.status }}</span></td>
+          </tr>
+          {% else %}
+          <tr><td colspan="4" class="muted">No Founder's Pass purchases yet.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <div class="tablewrap">
+      <h3>Payout History</h3>
+      <table>
+        <thead><tr><th>Date</th><th>Amount</th><th>Stripe Payout ID</th><th>Status</th></tr></thead>
+        <tbody>
+          {% for po in payouts %}
+          <tr>
+            <td class="muted">{{ po.created_at.strftime('%b %d, %H:%M') }}</td>
+            <td><strong>${{ '%.2f'|format((po.amount_cents or 0) / 100.0) }}</strong></td>
+            <td class="muted">{{ po.stripe_payout_id or '-' }}</td>
+            <td><span class="tag">{{ po.status }}</span></td>
+          </tr>
+          {% else %}
+          <tr><td colspan="4" class="muted">No bank payouts triggered yet.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
   </div>
 </div>
 
 <div class="card">
   <h2>Access Audit Log (USER_ACCESS_AUDIT)</h2>
   <div class="tablewrap">
-  <table>
-    <thead>
-      <tr><th>When</th><th>Target User</th><th>Action</th><th>Granted By</th></tr>
-    </thead>
-    <tbody>
-      {% for a in audits %}
-      <tr>
-        <td class="muted">{{ a.created_at.strftime('%b %d, %Y %H:%M') }}</td>
-        <td>{{ a.target_name }} <span class="muted">({{ a.target_email }})</span></td>
-        <td><span class="tag">{{ a.action }}</span></td>
-        <td>{{ a.actor_name }}</td>
-      </tr>
-      {% else %}
-      <tr><td colspan="4" class="muted">No admin or Founder's Pass changes recorded yet.</td></tr>
-      {% endfor %}
-    </tbody>
-  </table>
+    <table>
+      <thead>
+        <tr>
+          <th>When</th>
+          <th>Target User</th>
+          <th>Action</th>
+          <th>Granted By</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for a in audits %}
+        <tr>
+          <td class="muted">{{ a.created_at.strftime('%b %d, %Y %H:%M') }}</td>
+          <td>{{ a.target_name }} <span class="muted">({{ a.target_email }})</span></td>
+          <td><span class="tag">{{ a.action }}</span></td>
+          <td>{{ a.actor_name }}</td>
+        </tr>
+        {% else %}
+        <tr>
+          <td colspan="4" class="muted">No admin or Founder's Pass changes recorded yet.</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
   </div>
 </div>
 {% endblock %}

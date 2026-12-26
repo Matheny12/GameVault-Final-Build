@@ -3028,6 +3028,7 @@ namespace GameVaultCompanion
 
         // Account & PCs controls
         private Label _lblProfileSummary, _lblSyncDetails;
+        private Button _btnBuyFounder;
         private DataGridView _dgRigs, _dgIdentities, _dgRules, _dgLogins;
         private readonly List<Dictionary<string, object>> _rigItems = new List<Dictionary<string, object>>();
         private readonly List<Dictionary<string, object>> _identityItems = new List<Dictionary<string, object>>();
@@ -3393,7 +3394,9 @@ namespace GameVaultCompanion
             btnEditProf.Click += delegate { ShowEditProfileDialog(); };
             var btnPass = GvDarkTheme.MakeBtn("Change Password", false);
             btnPass.Click += delegate { ShowChangePasswordDialog(); };
-            profBtns.Controls.AddRange(new Control[] { btnEditProf, btnPass });
+            _btnBuyFounder = GvDarkTheme.MakeBtn("Buy Founder's Pass", true);
+            _btnBuyFounder.Click += delegate { BuyFounderPassInBrowser(); };
+            profBtns.Controls.AddRange(new Control[] { btnEditProf, btnPass, _btnBuyFounder });
             profCard.Controls.AddRange(new Control[] { profBtns, _lblProfileSummary });
 
             var syncTop = MakeCardPanel(10); syncTop.Dock = DockStyle.Fill;
@@ -3658,6 +3661,7 @@ namespace GameVaultCompanion
                 string badges = (_isAdmin ? " [ADMIN]" : "") + (_hasFounderPass ? " [FOUNDER PASS]" : " [FREE TIER]");
                 _lblProfileSummary.Text = string.Format("Signed in as: {0} {1}{2}\nEmail: {3}",
                     GvJson.Str(usr, "first_name"), GvJson.Str(usr, "last_name"), badges, GvJson.Str(usr, "email"));
+                if (_btnBuyFounder != null) _btnBuyFounder.Visible = !_hasFounderPass;
                 if (_isAdmin && !_tabs.TabPages.Contains(_tAdmin)) _tabs.TabPages.Add(_tAdmin);
                 else if (!_isAdmin && _tabs.TabPages.Contains(_tAdmin)) _tabs.TabPages.Remove(_tAdmin);
             }
@@ -4251,6 +4255,28 @@ namespace GameVaultCompanion
             int idx = SelectedIndex(_dgPeers, _peerItems.Count);
             if (idx < 0) { MessageBox.Show(this, "Select a peer first.", "GameVault"); return; }
             ApiAction("POST", "/api/agent/friends/peer/" + GvJson.Int(_peerItems[idx], "peer_id", 0) + "/delete", new Dictionary<string, object>(), null);
+        }
+
+        private void BuyFounderPassInBrowser()
+        {
+            if (_bridge.Api == null) return;
+            Cursor = Cursors.WaitCursor;
+            try
+            {
+                var res = _bridge.Api.Request("POST", "/api/agent/billing/checkout", new Dictionary<string, object>());
+                if (res != null && GvJson.Bool(res, "ok"))
+                {
+                    string url = GvJson.Str(res, "checkout_url");
+                    if (!string.IsNullOrEmpty(url))
+                    {
+                        Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
+                        return;
+                    }
+                }
+                string err = res != null ? GvJson.Str(res, "error") : _bridge.Api.LastError;
+                MessageBox.Show(this, string.IsNullOrEmpty(err) ? "Could not start checkout." : err, "Founder's Pass", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            }
+            finally { Cursor = Cursors.Default; }
         }
 
         private void ShowEditProfileDialog()
