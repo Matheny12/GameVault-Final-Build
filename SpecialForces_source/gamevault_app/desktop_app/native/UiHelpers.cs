@@ -43,45 +43,32 @@ public sealed class DarkTable
 {
     public Border Container { get; }
     public ListBox List { get; }
-    private readonly int[] _widths;
+    public event Action RowDoubleClicked;
+    private readonly DockPanel _root;
+    private Grid _hdr;
+    private int[] _weights;
     private readonly List<string[]> _rows = new();
 
     public int SelectedIndex => List.SelectedIndex;
 
-    public DarkTable(string[] cols, int[] widths = null)
+    public DarkTable(string[] cols, int[] weights = null)
     {
-        _widths = widths ?? cols.Select(_ => 130).ToArray();
-        var root = new DockPanel();
-
-        var hdr = new StackPanel
-        {
-            Orientation = Orientation.Horizontal,
-            Background = GvTheme.Card2,
-            Margin = new Thickness(0, 0, 0, 2)
-        };
-        for (int i = 0; i < cols.Length; i++)
-        {
-            hdr.Children.Add(new TextBlock
-            {
-                Text = cols[i],
-                Foreground = GvTheme.Muted,
-                FontWeight = FontWeight.Bold,
-                FontSize = 11,
-                Width = _widths[i],
-                Padding = new Thickness(8, 6)
-            });
-        }
-        DockPanel.SetDock(hdr, Dock.Top);
-        root.Children.Add(hdr);
+        _root = new DockPanel();
+        _weights = weights ?? cols.Select(_ => 1).ToArray();
+        _hdr = BuildHeader(cols, _weights);
+        DockPanel.SetDock(_hdr, Dock.Top);
+        _root.Children.Add(_hdr);
 
         List = new ListBox
         {
             Background = GvTheme.Card,
             Foreground = GvTheme.Text,
             BorderThickness = new Thickness(0),
-            SelectionMode = SelectionMode.Single
+            SelectionMode = SelectionMode.Single,
+            HorizontalAlignment = HorizontalAlignment.Stretch
         };
-        root.Children.Add(List);
+        List.DoubleTapped += (_, _) => RowDoubleClicked?.Invoke();
+        _root.Children.Add(List);
 
         Container = new Border
         {
@@ -90,8 +77,49 @@ public sealed class DarkTable
             BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(6),
             Padding = new Thickness(2),
-            Child = root
+            Child = _root
         };
+    }
+
+    private static ColumnDefinitions MakeColDefs(int[] weights)
+    {
+        var cd = new ColumnDefinitions();
+        foreach (var w in weights) cd.Add(new ColumnDefinition(Math.Max(1, w), GridUnitType.Star));
+        return cd;
+    }
+
+    private static Grid BuildHeader(string[] cols, int[] weights)
+    {
+        var g = new Grid
+        {
+            ColumnDefinitions = MakeColDefs(weights),
+            Background = GvTheme.Card2,
+            Margin = new Thickness(0, 0, 0, 2)
+        };
+        for (int i = 0; i < cols.Length; i++)
+        {
+            var tb = new TextBlock
+            {
+                Text = cols[i],
+                Foreground = GvTheme.Muted,
+                FontWeight = FontWeight.Bold,
+                FontSize = 11,
+                Padding = new Thickness(8, 6),
+                TextTrimming = TextTrimming.CharacterEllipsis
+            };
+            Grid.SetColumn(tb, i);
+            g.Children.Add(tb);
+        }
+        return g;
+    }
+
+    public void SetColumns(string[] cols, int[] weights = null)
+    {
+        _weights = weights ?? cols.Select(_ => 1).ToArray();
+        _root.Children.Remove(_hdr);
+        _hdr = BuildHeader(cols, _weights);
+        DockPanel.SetDock(_hdr, Dock.Top);
+        _root.Children.Insert(0, _hdr);
     }
 
     public void SetRows(List<string[]> rows)
@@ -101,29 +129,84 @@ public sealed class DarkTable
         _rows.Clear();
         _rows.AddRange(rows);
 
+        var colDefs = MakeColDefs(_weights);
         var items = new List<Control>(rows.Count);
         int restoreIdx = -1;
         for (int r = 0; r < rows.Count; r++)
         {
             var row = rows[r];
             if (prevKey != null && row.Length > 0 && row[0] == prevKey) restoreIdx = r;
-            var sp = new StackPanel { Orientation = Orientation.Horizontal };
-            for (int c = 0; c < _widths.Length; c++)
+            var g = new Grid
             {
-                sp.Children.Add(new TextBlock
+                ColumnDefinitions = new ColumnDefinitions(string.Join(",", _weights.Select(w => $"{Math.Max(1, w)}*"))),
+                HorizontalAlignment = HorizontalAlignment.Stretch
+            };
+            for (int c = 0; c < _weights.Length; c++)
+            {
+                var tb = new TextBlock
                 {
                     Text = c < row.Length ? (row[c] ?? "") : "",
                     Foreground = GvTheme.Text,
                     FontSize = 12,
-                    Width = _widths[c],
-                    Padding = new Thickness(8, 4),
+                    Padding = new Thickness(6, 3),
                     TextTrimming = TextTrimming.CharacterEllipsis
-                });
+                };
+                Grid.SetColumn(tb, c);
+                g.Children.Add(tb);
             }
-            items.Add(sp);
+            items.Add(g);
         }
         List.ItemsSource = items;
         if (restoreIdx >= 0) List.SelectedIndex = restoreIdx;
+    }
+}
+
+public sealed class MiniOverlayWindow : Window
+{
+    private readonly TextBlock _title, _stats, _sub;
+
+    public MiniOverlayWindow()
+    {
+        Title = "GameVault HUD";
+        Width = 270;
+        Height = 92;
+        Topmost = true;
+        CanResize = false;
+        SystemDecorations = SystemDecorations.None;
+        Background = GvTheme.Card;
+        Opacity = 0.92;
+        Position = new PixelPoint(36, 48);
+
+        _title = new TextBlock { Text = "GameVault Standby", Foreground = GvTheme.Green, FontSize = 12, FontWeight = FontWeight.Bold, TextTrimming = TextTrimming.CharacterEllipsis };
+        _stats = new TextBlock { Text = "FPS -- | CPU --% | GPU --%", Foreground = GvTheme.White, FontSize = 13, FontWeight = FontWeight.Bold };
+        _sub = new TextBlock { Text = "Drag to move • Right-click to hide", Foreground = GvTheme.Muted, FontSize = 10 };
+
+        var border = new Border
+        {
+            Background = GvTheme.Card,
+            BorderBrush = GvTheme.Accent,
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(8),
+            Padding = new Thickness(12, 10),
+            Child = new StackPanel { Spacing = 4, Children = { _title, _stats, _sub } }
+        };
+        Content = border;
+
+        PointerPressed += (_, e) =>
+        {
+            if (e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
+                BeginMoveDrag(e);
+            else if (e.GetCurrentPoint(this).Properties.IsRightButtonPressed)
+                Hide();
+        };
+    }
+
+    public void UpdateHud(string title, string stats, string sub, bool playing)
+    {
+        _title.Text = title;
+        _title.Foreground = playing ? GvTheme.Accent : GvTheme.Green;
+        _stats.Text = stats;
+        _sub.Text = sub;
     }
 }
 
@@ -148,6 +231,19 @@ public static class Ui
         return b;
     }
 
+    public static Border CardPanel(Control child, Thickness? padding = null)
+    {
+        return new Border
+        {
+            Background = GvTheme.Card,
+            BorderBrush = GvTheme.Border,
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(6),
+            Padding = padding ?? new Thickness(10),
+            Child = child
+        };
+    }
+
     public static (Border card, TextBlock val) KpiCard(string caption, bool accent = false)
     {
         var v = new TextBlock
@@ -155,21 +251,23 @@ public static class Ui
             Text = "-",
             Foreground = accent ? GvTheme.Accent : GvTheme.White,
             FontSize = 17,
-            FontWeight = FontWeight.Bold
+            FontWeight = FontWeight.Bold,
+            TextTrimming = TextTrimming.CharacterEllipsis
         };
         var c = new TextBlock
         {
             Text = caption,
             Foreground = GvTheme.Muted,
             FontSize = 11,
-            Margin = new Thickness(0, 2, 0, 0)
+            TextTrimming = TextTrimming.CharacterEllipsis,
+            Margin = new Thickness(0, 3, 0, 0)
         };
         var card = new Border
         {
             Background = GvTheme.Card,
             BorderBrush = GvTheme.Border,
             BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(8),
+            CornerRadius = new CornerRadius(6),
             Padding = new Thickness(12, 10),
             Child = new StackPanel { Children = { v, c } }
         };
@@ -569,5 +667,116 @@ public static class Ui
         dlg.Content = root;
         DoSearch();
         await dlg.ShowDialog(owner);
+    }
+
+    public static async Task OpenEntryDetailModal(Window owner, ApiClient api, int entryId)
+    {
+        var res = api.Request("GET", $"/api/agent/library/{entryId}");
+        if (res == null || res["ok"]?.GetValue<bool>() != true)
+        {
+            await ShowMsg(owner, "Entry Details", res?["error"]?.ToString() ?? "Could not load entry details.");
+            return;
+        }
+        var e = res["entry"] as JsonObject ?? new JsonObject();
+        var dlg = new Window
+        {
+            Title = $"{e["title"]} — Entry Details",
+            Width = 760,
+            Height = 520,
+            Background = GvTheme.Bg,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner
+        };
+        var root = new DockPanel { Margin = new Thickness(14) };
+        var head = CardPanel(new StackPanel
+        {
+            Spacing = 4,
+            Children =
+            {
+                new TextBlock { Text = $"{e["title"]}", Foreground = GvTheme.White, FontSize = 18, FontWeight = FontWeight.Bold },
+                new TextBlock { Text = $"{e["developer"]} • {e["release_year"]} • {e["platform"]} ({e["storefront"]}, {e["ownership_fmt"]})", Foreground = GvTheme.Muted, FontSize = 12 },
+                new TextBlock { Text = $"Status: {e["status"]}  |  Hours: {e["hours_played"]} h  |  Completion: {e["completion_pct"]}%  |  Rating: {e["rating"] ?? "-"}", Foreground = GvTheme.Accent, FontSize = 12, FontWeight = FontWeight.Bold }
+            }
+        });
+        head.Margin = new Thickness(0, 0, 0, 10);
+        DockPanel.SetDock(head, Dock.Top);
+        root.Children.Add(head);
+
+        var split = new Grid { RowDefinitions = new RowDefinitions("*,*") };
+        var sessTbl = new DarkTable(new[] { "Started", "Rig", "Min", "FPS", "CPU%", "GPU%", "VRAM", "Preset" }, new[] { 18, 16, 8, 10, 10, 10, 12, 16 });
+        sessTbl.SetRows((res["sessions"] as JsonArray ?? new JsonArray()).OfType<JsonObject>()
+            .Select(s => new[] { $"{s["start_time"]}", $"{s["rig_name"]}", $"{s["minutes"]}", $"{s["avg_fps"]}", $"{s["avg_cpu"]}", $"{s["avg_gpu"]}", $"{s["peak_vram"]} MB", $"{s["graphics_preset"]}" }).ToList());
+        var sessCard = CardPanel(new DockPanel { Children = { new TextBlock { Text = "Session History", Foreground = GvTheme.White, FontWeight = FontWeight.Bold, Margin = new Thickness(0, 0, 0, 6) }.WithDock(Dock.Top), sessTbl.Container } });
+        sessCard.Margin = new Thickness(0, 0, 0, 8);
+        Grid.SetRow(sessCard, 0);
+
+        var statTbl = new DarkTable(new[] { "Stat", "Value", "Unit", "Category", "Source" }, new[] { 28, 22, 12, 18, 20 });
+        statTbl.SetRows((res["stats"] as JsonArray ?? new JsonArray()).OfType<JsonObject>()
+            .Select(s => new[] { $"{s["stat_label"]}", $"{s["stat_value"]}", $"{s["stat_unit"]}", $"{s["category"]}", $"{s["source"]}" }).ToList());
+        var statCard = CardPanel(new DockPanel { Children = { new TextBlock { Text = "In-Game Stats", Foreground = GvTheme.White, FontWeight = FontWeight.Bold, Margin = new Thickness(0, 0, 0, 6) }.WithDock(Dock.Top), statTbl.Container } });
+        Grid.SetRow(statCard, 1);
+
+        split.Children.Add(sessCard);
+        split.Children.Add(statCard);
+        root.Children.Add(split);
+        dlg.Content = root;
+        await dlg.ShowDialog(owner);
+    }
+
+    public static async Task OpenFriendDetailModal(Window owner, ApiClient api, int friendId)
+    {
+        var res = api.Request("GET", $"/api/agent/friends/{friendId}");
+        if (res == null || res["ok"]?.GetValue<bool>() != true)
+        {
+            await ShowMsg(owner, "Friend Profile", res?["error"]?.ToString() ?? "Could not load friend profile.");
+            return;
+        }
+        var f = res["friend"] as JsonObject ?? new JsonObject();
+        var dlg = new Window
+        {
+            Title = $"{f["first_name"]} {f["last_name"]} — Profile",
+            Width = 700,
+            Height = 460,
+            Background = GvTheme.Bg,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner
+        };
+        var root = new DockPanel { Margin = new Thickness(14) };
+        var head = CardPanel(new StackPanel
+        {
+            Spacing = 2,
+            Children =
+            {
+                new TextBlock { Text = $"{f["first_name"]} {f["last_name"]}", Foreground = GvTheme.White, FontSize = 18, FontWeight = FontWeight.Bold },
+                new TextBlock { Text = $"{f["email"]}", Foreground = GvTheme.Muted, FontSize = 12 }
+            }
+        });
+        head.Margin = new Thickness(0, 0, 0, 10);
+        DockPanel.SetDock(head, Dock.Top);
+        root.Children.Add(head);
+
+        var split = new Grid { RowDefinitions = new RowDefinitions("2*,*") };
+        var libTbl = new DarkTable(new[] { "Game", "Platform", "Store", "Status", "Hours", "Done" }, new[] { 30, 14, 14, 14, 14, 14 });
+        libTbl.SetRows((res["library"] as JsonArray ?? new JsonArray()).OfType<JsonObject>()
+            .Select(x => new[] { $"{x["title"]}", $"{x["platform"]}", $"{x["storefront"]}", $"{x["status"]}", $"{x["hours_played"]} h", $"{x["completion_pct"]}%" }).ToList());
+        var libCard = CardPanel(new DockPanel { Children = { new TextBlock { Text = "Library", Foreground = GvTheme.White, FontWeight = FontWeight.Bold, Margin = new Thickness(0, 0, 0, 6) }.WithDock(Dock.Top), libTbl.Container } });
+        libCard.Margin = new Thickness(0, 0, 0, 8);
+        Grid.SetRow(libCard, 0);
+
+        var rigTbl = new DarkTable(new[] { "Rig", "CPU", "GPU", "RAM" }, new[] { 22, 34, 34, 10 });
+        rigTbl.SetRows((res["rigs"] as JsonArray ?? new JsonArray()).OfType<JsonObject>()
+            .Select(r => new[] { $"{r["rig_name"]}", $"{r["cpu_model"]}", $"{r["gpu_model"]}", $"{r["ram_gb"]} GB" }).ToList());
+        var rigCard = CardPanel(new DockPanel { Children = { new TextBlock { Text = "Rigs", Foreground = GvTheme.White, FontWeight = FontWeight.Bold, Margin = new Thickness(0, 0, 0, 6) }.WithDock(Dock.Top), rigTbl.Container } });
+        Grid.SetRow(rigCard, 1);
+
+        split.Children.Add(libCard);
+        split.Children.Add(rigCard);
+        root.Children.Add(split);
+        dlg.Content = root;
+        await dlg.ShowDialog(owner);
+    }
+
+    public static T WithDock<T>(this T control, Dock dock) where T : Control
+    {
+        DockPanel.SetDock(control, dock);
+        return control;
     }
 }

@@ -19,7 +19,7 @@ namespace GameVaultNative;
 
 public static class GvConst
 {
-    public const string DefaultServerUrl = "https://gamevault-tyler.vercel.app";
+    public const string DefaultServerUrl = "https://gamevault-tyler-tejas.vercel.app";
     public const string AppVersion = "2.2.0";
 
     public static bool IsMac => RuntimeInformation.IsOSPlatform(OSPlatform.OSX);
@@ -280,6 +280,8 @@ public static class SystemProbe
     public static (double cpu, double gpu, int vramMb) SampleMetrics()
     {
         double cpu = 0.0;
+        double gpu = 0.0;
+        int vramMb = 0;
         if (GvConst.IsLinux && File.Exists("/proc/stat"))
         {
             try
@@ -302,6 +304,20 @@ public static class SystemProbe
                 }
             }
             catch { }
+            try
+            {
+                var nv = RunCmd("nvidia-smi", "--query-gpu=utilization.gpu,memory.used --format=csv,noheader,nounits", 1200);
+                if (!string.IsNullOrWhiteSpace(nv))
+                {
+                    var first = nv.Split('\n')[0].Split(',');
+                    if (first.Length >= 2)
+                    {
+                        double.TryParse(first[0].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out gpu);
+                        int.TryParse(first[1].Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out vramMb);
+                    }
+                }
+            }
+            catch { }
         }
         else if (GvConst.IsMac)
         {
@@ -319,7 +335,7 @@ public static class SystemProbe
             }
             catch { }
         }
-        return (Math.Round(cpu, 1), 0.0, 0);
+        return (Math.Round(cpu, 1), Math.Round(gpu, 1), Math.Max(0, vramMb));
     }
 
     public static string CleanTitle(string raw, string fallback = "Game")
@@ -434,12 +450,12 @@ public static class SystemProbe
             {
                 foreach (var r in customRules.OfType<JsonObject>())
                 {
-                    var exe = (r["exe_name"]?.ToString() ?? "").Trim();
+                    var exe = (r["exe"]?.ToString() ?? r["exe_name"]?.ToString() ?? "").Trim();
                     if (string.IsNullOrEmpty(exe)) continue;
                     foreach (var p in procs)
                     {
                         if (p.comm.Contains(exe, StringComparison.OrdinalIgnoreCase))
-                            return (p.pid, p.comm, r["title"]?.ToString() ?? p.comm, r["storefront"]?.ToString() ?? "PC", p.rssMb);
+                            return (p.pid, p.comm, r["title"]?.ToString() ?? p.comm, r["storefront"]?.ToString() ?? "Direct", p.rssMb);
                     }
                 }
             }
@@ -629,7 +645,7 @@ public sealed class CompanionAgent
         var body = new JsonObject
         {
             ["rig_name"] = Specs["rig_name"]?.ToString() ?? "PC",
-            ["installed_games"] = _installed.DeepClone(),
+            ["games"] = _installed.DeepClone(),
             ["scan_id"] = scanId
         };
         Api.Request("POST", "/api/agent/installed-games", body);
@@ -644,13 +660,16 @@ public sealed class CompanionAgent
         {
             _identities = ov["identities"] as JsonArray ?? _identities;
             try { File.WriteAllText(GvConfig.CachePath, ov.ToJsonString()); } catch { }
+            var u = ov["user"] as JsonObject;
+            var fullName = u != null ? $"{u["first_name"]} {u["last_name"]}".Trim() : "";
+            if (string.IsNullOrEmpty(fullName)) fullName = u?["name"]?.ToString() ?? Config.UserName;
             lock (SyncLock)
             {
                 Snapshot.Overview = ov;
                 Snapshot.Monitor = ov["monitor"] as JsonObject ?? Snapshot.Monitor;
                 Snapshot.CloudOnline = true;
                 Snapshot.LastSync = DateTime.Now.ToString("HH:mm:ss");
-                Snapshot.UserName = ov["user"]?["name"]?.ToString() ?? Config.UserName;
+                Snapshot.UserName = fullName;
             }
         }
         else
@@ -665,15 +684,17 @@ public sealed class CompanionAgent
         if (cs == null || cs.Samples <= 0) return;
         var endDt = DateTime.Now;
         if ((endDt - cs.StartDt).TotalSeconds < 1) endDt = cs.StartDt.AddSeconds(1);
+        var playerName = _identities.OfType<JsonObject>().FirstOrDefault()?["player_name"]?.ToString() ?? Config.UserName;
         var payload = new JsonObject
         {
             ["rig_name"] = Specs["rig_name"]?.ToString() ?? "PC",
+            ["rig"] = Specs.DeepClone(),
             ["process_name"] = cs.ProcessName,
             ["game"] = new JsonObject { ["title"] = cs.Title, ["storefront"] = cs.Storefront },
             ["game_version"] = "1.0",
             ["driver_version"] = Specs["driver_version"]?.ToString() ?? "",
             ["graphics_preset"] = "High",
-            ["player_name"] = cs.Title,
+            ["player_name"] = playerName,
             ["start_time"] = cs.StartDt.ToString("yyyy-MM-ddTHH:mm:ss"),
             ["end_time"] = endDt.ToString("yyyy-MM-ddTHH:mm:ss"),
             ["avg_fps"] = 0.0,

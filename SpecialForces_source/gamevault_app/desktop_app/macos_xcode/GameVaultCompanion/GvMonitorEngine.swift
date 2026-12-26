@@ -52,7 +52,7 @@ final class GvMonitorEngine: ObservableObject {
     ]
 
     init() {
-        let savedUrl = UserDefaults.standard.string(forKey: "gv_server_url") ?? "https://gamevault-tyler.vercel.app"
+        let savedUrl = UserDefaults.standard.string(forKey: "gv_server_url") ?? "https://gamevault-tyler-tejas.vercel.app"
         let savedKey = UserDefaults.standard.string(forKey: "gv_agent_key") ?? ""
         self.serverUrl = savedUrl
         self.agentKey = savedKey
@@ -248,14 +248,16 @@ final class GvMonitorEngine: ObservableObject {
 
         if let prev = activeGame, (detected == nil || detected?.title != prev.title) {
             let endDt = Date()
-            let iso = ISO8601DateFormatter()
+            let fmt = DateFormatter()
+            fmt.locale = Locale(identifier: "en_US_POSIX")
+            fmt.dateFormat = "yyyy-MM-dd'T'HH:mm:ss"
             let avgCpu = lastSessionSamples > 0 ? (cpuAccum / Double(lastSessionSamples)) : 18.0
             _ = await api.request(method: "POST", path: "/api/agent/session", body: [
                 "rig": rigSpecs,
                 "rig_name": rigName,
                 "game": ["title": prev.title, "storefront": "macOS App", "developer": prev.title, "genre": "Action"],
-                "start_time": iso.string(from: prev.startedAt),
-                "end_time": iso.string(from: endDt),
+                "start_time": fmt.string(from: prev.startedAt),
+                "end_time": fmt.string(from: endDt),
                 "avg_fps": 60.0,
                 "avg_cpu": avgCpu,
                 "avg_gpu": 45.0,
@@ -272,13 +274,19 @@ final class GvMonitorEngine: ObservableObject {
         isPlaying = (detected != nil)
 
         if let g = detected {
+            let fmt = DateFormatter()
+            fmt.locale = Locale(identifier: "en_US_POSIX")
+            fmt.dateFormat = "yyyy-MM-dd'T'HH:mm:ss"
             lastSessionSamples += 1
             cpuAccum += 25.0
             _ = await api.request(method: "POST", path: "/api/agent/heartbeat", body: [
-                "rig": rigSpecs,
+                "specs": rigSpecs,
                 "rig_name": rigName,
-                "active": [
+                "active_session": [
                     "game": ["title": g.title, "storefront": "macOS App", "developer": g.title, "genre": "Action"],
+                    "start_time": fmt.string(from: g.startedAt),
+                    "end_time": fmt.string(from: Date()),
+                    "open_now": lastSessionSamples == 1,
                     "live_fps": 60.0,
                     "avg_fps": 60.0,
                     "live_cpu": 25.0,
@@ -291,7 +299,7 @@ final class GvMonitorEngine: ObservableObject {
             ])
         } else {
             _ = await api.request(method: "POST", path: "/api/agent/heartbeat", body: [
-                "rig": rigSpecs, "rig_name": rigName, "active": NSNull()
+                "specs": rigSpecs, "rig_name": rigName, "active_session": NSNull()
             ])
         }
 

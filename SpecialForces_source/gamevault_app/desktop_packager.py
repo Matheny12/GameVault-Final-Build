@@ -85,7 +85,7 @@ function run(argv) {
 
 def build_macos_app_zip(server_url: str, agent_key: str = "", user_name: str = "Player") -> bytes:
     """Build a double-clickable native GameVault Companion.app zipped bundle for macOS (Mach-O executable)."""
-    safe_url = (server_url or "https://gamevault-tyler.vercel.app").strip().rstrip("/")
+    safe_url = (server_url or "https://gamevault-tyler-tejas.vercel.app").strip().rstrip("/")
 
     info_plist = """<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">

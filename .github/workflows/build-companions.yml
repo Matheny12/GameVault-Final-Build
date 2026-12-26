@@ -1,0 +1,75 @@
+name: Build Native macOS .app & Linux Executable Companions
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - 'SpecialForces_source/gamevault_app/desktop_app/native/**'
+      - 'SpecialForces_source/gamevault_app/desktop_packager.py'
+  workflow_dispatch:
+
+jobs:
+  build-native:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: SpecialForces_source/gamevault_app
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 9
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '9.0.x'
+
+      - name: Publish Linux x64 standalone executable
+        run: |
+          dotnet publish desktop_app/native/GameVaultCompanion.csproj \
+            -c Release -r linux-x64 --self-contained true \
+            -p:PublishSingleFile=true -o out/linux-x64
+          cp out/linux-x64/GameVaultCompanion static/downloads/GameVaultCompanion-linux-x64
+          chmod +x static/downloads/GameVaultCompanion-linux-x64
+
+      - name: Publish macOS arm64 & x64 binaries
+        run: |
+          dotnet publish desktop_app/native/GameVaultCompanion.csproj \
+            -c Release -r osx-arm64 --self-contained true \
+            -p:PublishSingleFile=true -o out/osx-arm64
+          cp out/osx-arm64/GameVaultCompanion static/downloads/GameVaultCompanion-osx-arm64
+          chmod +x static/downloads/GameVaultCompanion-osx-arm64
+
+          dotnet publish desktop_app/native/GameVaultCompanion.csproj \
+            -c Release -r osx-x64 --self-contained true \
+            -p:PublishSingleFile=true -o out/osx-x64
+          cp out/osx-x64/GameVaultCompanion static/downloads/GameVaultCompanion-osx-x64
+          chmod +x static/downloads/GameVaultCompanion-osx-x64
+
+      - name: Package .deb, .tar.gz, and macOS .app zip
+        run: |
+          python3 -c "
+          import desktop_packager as dp
+          open('static/downloads/GameVault-Companion-Linux.deb', 'wb').write(dp.build_linux_deb('https://gamevault-tyler-tejas.vercel.app'))
+          open('static/downloads/GameVault-Companion-Linux.tar.gz', 'wb').write(dp.build_linux_portable_tarball('https://gamevault-tyler-tejas.vercel.app'))
+          open('static/downloads/GameVault-Companion-macOS.zip', 'wb').write(dp.build_macos_app_zip('https://gamevault-tyler-tejas.vercel.app'))
+          print('Packaged all bundles successfully.')
+          "
+
+      - name: Upload Linux executable & packages
+        uses: actions/upload-artifact@v4
+        with:
+          name: GameVault-Companion-Linux
+          path: |
+            SpecialForces_source/gamevault_app/static/downloads/GameVaultCompanion-linux-x64
+            SpecialForces_source/gamevault_app/static/downloads/GameVault-Companion-Linux.deb
+            SpecialForces_source/gamevault_app/static/downloads/GameVault-Companion-Linux.tar.gz
+
+      - name: Upload macOS binaries & .app zip
+        uses: actions/upload-artifact@v4
+        with:
+          name: GameVault-Companion-macOS
+          path: |
+            SpecialForces_source/gamevault_app/static/downloads/GameVaultCompanion-osx-arm64
+            SpecialForces_source/gamevault_app/static/downloads/GameVaultCompanion-osx-x64
+            SpecialForces_source/gamevault_app/static/downloads/GameVault-Companion-macOS.zip
