@@ -124,12 +124,14 @@ final class GvMonitorEngine: ObservableObject {
     private let installedZipShaKey = "gv_mac_installed_zip_sha256"
 
     private static let excludedLaunchers: Set<String> = [
-        "steam", "steam_osx", "steamwebhelper", "epicgameslauncher", "eadesktop", "origin",
+        "steam", "steam_osx", "steamwebhelper", "epicgameslauncher", "eadesktop", "ea", "origin",
         "galaxyclient", "goggalaxy", "riotclientservices", "riotclientux", "battle.net",
-        "ubisoftconnect", "minecraftlauncher", "prismlauncher", "modrinth", "curseforge",
+        "ubisoftconnect", "uplaywebcore", "minecraftlauncher", "prismlauncher", "modrinth", "curseforge",
         "heroic", "lutris", "itch", "robloxplayerlauncher", "gamevaultcompanion", "xcode",
         "safari", "google chrome", "firefox", "finder", "terminal", "iterm2", "discord",
-        "spotify", "slack", "messages", "mail", "notes", "music", "preview", "system settings"
+        "spotify", "slack", "messages", "mail", "notes", "music", "preview", "system settings",
+        "msiexec", "bootstrapper", "eos host", "eosbootstrapper", "xbox.apps.tcui",
+        "antigravity", "visual studio code", "code", "cursor", "electron", "installer", "updater"
     ]
 
     private static let knownMacGames: [String] = [
@@ -611,7 +613,7 @@ final class GvMonitorEngine: ObservableObject {
             let matchesKnown = Self.knownMacGames.contains(where: { low.contains($0) })
             let matchesCatalog = catalogGames.contains(where: {
                 let kt = ($0["title"] as? String ?? "").lowercased()
-                return kt.count >= 4 && (low == kt || low.contains(kt))
+                return kt.count >= 6 && !Self.excludedLaunchers.contains(kt) && (low == kt || low.contains(kt))
             })
             if matchesKnown || matchesCatalog {
                 return GvRunningGame(

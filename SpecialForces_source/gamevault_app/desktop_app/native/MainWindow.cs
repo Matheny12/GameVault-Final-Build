@@ -763,7 +763,9 @@ public sealed class MainWindow : Window
         var remoteActive = mon["active_session"] as JsonObject;
         var selRig = mon["selected_rig"]?.ToString() ?? "Auto (Active / Latest PC)";
 
-        _lblCloud.Text = lsess != null ? "[REC] Recording Live to Cloud" : (actDevs.Count > 0 ? "[REMOTE LIVE] Active Device" : (sn.CloudOnline ? "[OK] Cloud Synced 24/7" : "[OFFLINE] Buffering Locally"));
+        var errTxt = _agent.Api.LastError;
+        var offLabel = errTxt == "HTTP 403" ? "[AUTH] Key Invalid — Click Switch Account" : (string.IsNullOrEmpty(errTxt) ? "[OFFLINE] Buffering Locally" : $"[OFFLINE] {errTxt}");
+        _lblCloud.Text = lsess != null ? "[REC] Recording Live to Cloud" : (actDevs.Count > 0 ? "[REMOTE LIVE] Active Device" : (sn.CloudOnline ? "[OK] Cloud Synced 24/7" : offLabel));
         _lblCloud.Foreground = lsess != null ? GvTheme.Accent : (sn.CloudOnline ? GvTheme.Green : GvTheme.Red);
         _lblMeta.Text = $"{sn.UserName} | Synced {sn.LastSync} | Queue: {sn.PendingCount}";
 
@@ -771,7 +773,7 @@ public sealed class MainWindow : Window
         _lSpecs.Text = $"Rig: {sp["rig_name"]}\nCPU: {sp["cpu_model"]}\nGPU: {sp["gpu_model"]}\nOS/Driver: {sp["driver_version"]}\nRAM: {sp["ram_gb"]} GB";
         _lReady.Text = sn.CloudOnline
             ? $"✓ Cloud Connected ({GvConst.OsKind} v{GvConst.AppVersion})\n✓ Auto-scanning Steam, Minecraft & custom rules"
-            : "⚠ Offline — buffering sessions locally until reconnected";
+            : (errTxt == "HTTP 403" ? "⚠ Device key expired or invalid — click 'Switch Account' above to re-link." : $"⚠ Offline ({errTxt}) — buffering sessions locally until reconnected");
 
         if (lsess != null)
         {

@@ -47,8 +47,16 @@ public static class GvConst
         "systemsettings","securityhealthsystray","securityhealthservice","msmpeng","nissrv",
         "audiodg","conhost","cmd","powershell","pwsh","windowsterminal","openconsole","wsl","wslhost",
         "crashpad_handler","crashreportclient","unitycrashhandler64","easyanticheat","beservice",
-        "gamevaultcompanion","code","cursor","devenv","node","dotnet","osascript"
+        "msiexec","bootstrapper","eoshost","eosbootstrapper","uplaywebcore","xbox.apps.tcui",
+        "gamebarpresencewriter","gamingservicesnet","crashreporter","crashhandler","webviewhost",
+        "msedgewebview2","qtwebengineprocess","cefsharp.browsersubprocess","unrealcefsubprocess",
+        "unins000","setup","installer","updater","helper","daemon","antigravity","electron",
+        "gamevaultcompanion","code","cursor","devenv","node","dotnet","osascript","java","javaw"
     };
+
+    public static readonly Regex NonGameTitleRx = new(
+        @"^(ea|itch|bootstrapper|eos\s*host|eosbootstrapper|msiexec|uplaywebcore|xbox\.apps\.tcui)$|(steamworks|redistributable|proton|runtime|directx|launcher|webview|updater|installer|crash\s*handler)",
+        RegexOptions.IgnoreCase | RegexOptions.Compiled);
 }
 
 public sealed class GvConfig
@@ -461,7 +469,7 @@ public static class SystemProbe
         {
             var clean = CleanTitle(title);
             if (string.IsNullOrEmpty(clean) || found.ContainsKey(clean)) return;
-            if (Regex.IsMatch(clean, @"(Steamworks|Redistributable|Proton|Runtime|DirectX|Launcher)", RegexOptions.IgnoreCase)) return;
+            if (GvConst.ExcludedProcs.Contains(clean) || GvConst.NonGameTitleRx.IsMatch(clean)) return;
             found[clean] = new JsonObject
             {
                 ["title"] = clean,
@@ -629,12 +637,13 @@ public static class SystemProbe
                 }
             }
 
-            // 2. Installed games
+            // 2. Installed games (strict match: exact exe_name, exact normalized title, or proc contains >=6-char title)
             if (installedGames != null)
             {
                 foreach (var g in installedGames.OfType<JsonObject>())
                 {
                     var title = g["title"]?.ToString() ?? "";
+                    if (string.IsNullOrWhiteSpace(title) || GvConst.NonGameTitleRx.IsMatch(title)) continue;
                     var exe = g["exe_name"]?.ToString() ?? "";
                     var normTitle = Regex.Replace(title.ToLowerInvariant(), @"[^a-z0-9]", "");
                     foreach (var p in procs)
@@ -642,24 +651,25 @@ public static class SystemProbe
                         if (!string.IsNullOrEmpty(exe) && p.comm.Equals(exe, StringComparison.OrdinalIgnoreCase))
                             return (p.pid, p.comm, title, g["storefront"]?.ToString() ?? "PC", p.rssMb);
                         var normProc = Regex.Replace(p.comm.ToLowerInvariant(), @"[^a-z0-9]", "");
-                        if (normTitle.Length >= 4 && normProc.Length >= 4 && (normProc.Contains(normTitle) || normTitle.Contains(normProc)))
+                        if (normProc == normTitle || (normTitle.Length >= 6 && normProc.Contains(normTitle)))
                             return (p.pid, p.comm, title, g["storefront"]?.ToString() ?? "PC", p.rssMb);
                     }
                 }
             }
 
-            // 3. Known catalog games
+            // 3. Known catalog games (strict >=6-char match, skip non-game utilities)
             if (knownGames != null)
             {
                 foreach (var g in knownGames.OfType<JsonObject>())
                 {
                     var title = g["title"]?.ToString() ?? "";
+                    if (string.IsNullOrWhiteSpace(title) || GvConst.NonGameTitleRx.IsMatch(title) || GvConst.ExcludedProcs.Contains(title)) continue;
                     var normTitle = Regex.Replace(title.ToLowerInvariant(), @"[^a-z0-9]", "");
-                    if (normTitle.Length < 5) continue;
+                    if (normTitle.Length < 6) continue;
                     foreach (var p in procs)
                     {
                         var normProc = Regex.Replace(p.comm.ToLowerInvariant(), @"[^a-z0-9]", "");
-                        if (normProc.Length >= 5 && normProc.Contains(normTitle))
+                        if (normProc == normTitle || normProc.Contains(normTitle))
                             return (p.pid, p.comm, title, "PC", p.rssMb);
                     }
                 }
