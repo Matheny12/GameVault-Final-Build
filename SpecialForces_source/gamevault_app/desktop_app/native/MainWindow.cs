@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Reflection;
 using System.Text.Json.Nodes;
 using Avalonia;
 using Avalonia.Controls;
@@ -85,7 +86,14 @@ public sealed class MainWindow : Window
         MinWidth = 860;
         MinHeight = 580;
         Background = GvTheme.Bg;
-        try { Icon = new WindowIcon(AssetLoader.Open(new Uri("avares://GameVaultCompanion/gamevault.png"))); } catch { }
+        try
+        {
+            var asm = Assembly.GetExecutingAssembly();
+            var resName = GvConst.IsWindows ? "GameVaultNative.gamevault.ico" : "GameVaultNative.gamevault.png";
+            using var s = asm.GetManifestResourceStream(resName) ?? asm.GetManifestResourceStream("GameVaultNative.gamevault.png");
+            if (s != null) Icon = new WindowIcon(s);
+        }
+        catch { }
 
         var root = new DockPanel();
 
