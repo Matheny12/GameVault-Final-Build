@@ -247,7 +247,7 @@ def build_linux_portable_tarball(server_url: str, agent_key: str = "", user_name
         "Name=GameVault Companion\n"
         "Comment=GameVault Live Monitor & Cross-Device Stats\n"
         'Exec=sh -c \'D="$(dirname "$1")"; exec "$D/GameVaultCompanion"\' _ %k\n'
-        "Icon=utilities-system-monitor\n"
+        "Icon=gamevault\n"
         "Terminal=false\n"
         "Categories=Game;Utility;\n"
     ).encode("utf-8")

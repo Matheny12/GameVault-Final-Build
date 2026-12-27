@@ -7,6 +7,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Platform;
 using Avalonia.Threading;
 
 namespace GameVaultNative;
@@ -84,6 +85,7 @@ public sealed class MainWindow : Window
         MinWidth = 860;
         MinHeight = 580;
         Background = GvTheme.Bg;
+        try { Icon = new WindowIcon(AssetLoader.Open(new Uri("avares://GameVaultCompanion/gamevault.png"))); } catch { }
 
         var root = new DockPanel();
 
