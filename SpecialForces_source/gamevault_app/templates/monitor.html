@@ -161,12 +161,12 @@
 
   <div class="os-pane" id="pane-linux" {{ '' if client_os == 'linux' else 'hidden' }}>
     <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:10px">
-      <a class="btn primary" href="{{ url_for('monitor_download_linux_bin') }}">⬇ Download Linux Executable</a>
+      <a class="btn primary" href="{{ url_for('monitor_download_linux_tarball') }}">⬇ Portable App (.tar.gz — Ready to Run, +x Included)</a>
       <a class="btn" href="{{ url_for('monitor_download_linux_deb') }}">⬇ Ubuntu / Debian (.deb)</a>
-      <a class="btn" href="{{ url_for('monitor_download_linux_tarball') }}">⬇ Portable Bundle (.tar.gz)</a>
+      <a class="btn" href="{{ url_for('monitor_download_linux_bin') }}">⬇ Standalone Executable</a>
       <button type="button" class="btn sm gv-pwa-btn" onclick="triggerPwaApp(this)">＋ Install Browser App Window</button>
     </div>
-    <p class="hint" style="margin:0"><strong>Standalone Linux Executable (no Python required):</strong> Download <code>GameVaultCompanion-linux-x64</code>, mark executable (<code>chmod +x</code>), and run — opens the full native dark-theme companion with 1-click browser login and auto-updates.<br><strong>Ubuntu / Debian / SteamOS:</strong> Use the <code>.deb</code> installer or portable <code>.tar.gz</code> bundle.</p>
+    <p class="hint" style="margin:0"><strong>Portable App (.tar.gz — SteamOS / Fedora / Arch / Ubuntu):</strong> Already marked executable (<code>chmod +x</code> built-in) — extract and double-click <em>GameVaultCompanion</em> with automatic cloud updates.<br><strong>Ubuntu / Debian:</strong> Double-click the <code>.deb</code> installer to add it to your Apps menu.</p>
   </div>
 
   <div class="os-pane" id="pane-chromebook" {{ '' if client_os == 'chromebook' else 'hidden' }}>

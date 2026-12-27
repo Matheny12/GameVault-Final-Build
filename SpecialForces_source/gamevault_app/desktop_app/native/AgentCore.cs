@@ -24,20 +24,30 @@ public static class GvConst
 
     public static bool IsMac => RuntimeInformation.IsOSPlatform(OSPlatform.OSX);
     public static bool IsLinux => RuntimeInformation.IsOSPlatform(OSPlatform.Linux);
-    public static string OsKind => IsMac ? "macOS" : (IsLinux ? "Linux" : "Desktop");
+    public static bool IsWindows => RuntimeInformation.IsOSPlatform(OSPlatform.Windows);
+    public static string OsKind => IsMac ? "macOS" : (IsLinux ? "Linux" : (IsWindows ? "Windows" : "Desktop"));
 
     public static readonly HashSet<string> ExcludedProcs = new(StringComparer.OrdinalIgnoreCase)
     {
         "systemd","init","kthreadd","bash","zsh","sh","fish","dash","tmux","screen",
         "Xorg","Xwayland","wayland","gnome-shell","plasmashell","kwin_x11","kwin_wayland",
-        "dbus-daemon","pipewire","pulseaudio","wireplumber","python","python3",
-        "chrome","google-chrome","chromium","firefox","safari","brave","edge","opera",
-        "discord","slack","spotify","obs","steam","steamwebhelper","steam_osx","steamservice",
-        "epicgameslauncher","epicwebhelper","eadesktop","origin","riotclientservices",
-        "battle.net","upc","ubisoftconnect","heroic","lutris","bottles","playonlinux",
-        "minecraft-launcher","prismlauncher","modrinth","curseforge","atlauncher",
+        "dbus-daemon","pipewire","pulseaudio","wireplumber","python","python3","pythonw",
+        "chrome","google-chrome","chromium","msedge","firefox","safari","brave","opera","vivaldi",
+        "discord","slack","teams","ms-teams","spotify","obs","obs64","obs32",
+        "steam","steamwebhelper","steam_osx","steamservice","steamerrorreporter","gameoverlayui","gameoverlayui64",
+        "epicgameslauncher","epicwebhelper","eadesktop","ealauncher","eabackgroundservice","origin",
+        "riotclientservices","riotclientux","battle.net","upc","ubisoftconnect","ubisoftgamelauncher",
+        "xboxpcapp","gamelaunchhelper","gamingservices","gamebar","gamebarftserver","galaxyclient",
+        "heroic","lutris","bottles","playonlinux","rockstarlauncher","socialclubhelper",
+        "minecraft-launcher","minecraftlauncher","prismlauncher","modrinth","modrinthapp","curseforge","atlauncher",
         "finder","dock","windowserver","loginwindow","launchd","coreaudiod","syslogd",
-        "gamevaultcompanion","code","cursor","node","dotnet","osascript"
+        "idle","system","registry","smss","csrss","wininit","services","lsass","svchost","fontdrvhost",
+        "dwm","winlogon","explorer","sihost","taskhostw","ctfmon","runtimebroker","searchhost","searchapp",
+        "startmenuexperiencehost","shellexperiencehost","textinputhost","applicationframehost",
+        "systemsettings","securityhealthsystray","securityhealthservice","msmpeng","nissrv",
+        "audiodg","conhost","cmd","powershell","pwsh","windowsterminal","openconsole","wsl","wslhost",
+        "crashpad_handler","crashreportclient","unitycrashhandler64","easyanticheat","beservice",
+        "gamevaultcompanion","code","cursor","devenv","node","dotnet","osascript"
     };
 }
 
@@ -51,6 +61,8 @@ public sealed class GvConfig
     {
         get
         {
+            if (GvConst.IsWindows)
+                return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "GameVault");
             if (GvConst.IsMac)
             {
                 var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
@@ -94,6 +106,43 @@ public sealed class GvConfig
                 {
                     if (!File.Exists(ConfigPath)) cfg.Save();
                     break;
+                }
+            }
+            catch { }
+        }
+        if (string.IsNullOrEmpty(cfg.AgentKey) && GvConst.IsWindows)
+        {
+            try
+            {
+                var exe = Environment.ProcessPath;
+                if (!string.IsNullOrEmpty(exe) && File.Exists(exe))
+                {
+                    using var fs = new FileStream(exe, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+                    if (fs.Length > 16)
+                    {
+                        var tail = new byte[12];
+                        fs.Seek(-12, SeekOrigin.End);
+                        if (fs.Read(tail, 0, 12) == 12 && Encoding.ASCII.GetString(tail, 4, 8) == "GVCFG001")
+                        {
+                            int len = BitConverter.ToInt32(tail, 0);
+                            if (len > 2 && len < 65536 && fs.Length >= 12 + len)
+                            {
+                                var buf = new byte[len];
+                                fs.Seek(-(12 + len), SeekOrigin.End);
+                                if (fs.Read(buf, 0, len) == len)
+                                {
+                                    var node = JsonNode.Parse(Encoding.UTF8.GetString(buf)) as JsonObject;
+                                    var srv = node?["server_url"]?.ToString()?.Trim().TrimEnd('/');
+                                    var key = node?["agent_key"]?.ToString()?.Trim();
+                                    var usr = node?["user_name"]?.ToString()?.Trim();
+                                    if (!string.IsNullOrEmpty(srv)) cfg.ServerUrl = srv;
+                                    if (!string.IsNullOrEmpty(key)) cfg.AgentKey = key;
+                                    if (!string.IsNullOrEmpty(usr)) cfg.UserName = usr;
+                                    if (!string.IsNullOrEmpty(cfg.AgentKey)) cfg.Save();
+                                }
+                            }
+                        }
+                    }
                 }
             }
             catch { }
@@ -188,16 +237,40 @@ public static class SystemProbe
         catch { return ""; }
     }
 
+    [StructLayout(LayoutKind.Sequential)]
+    private struct FILETIME { public uint Low; public uint High; public ulong Val => ((ulong)High << 32) | Low; }
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool GetSystemTimes(out FILETIME idle, out FILETIME kernel, out FILETIME user);
+    private static (ulong idle, ulong total) _prevWinCpu = (0, 0);
+
     public static JsonObject DetectSpecs()
     {
         var host = Environment.MachineName;
-        if (string.IsNullOrWhiteSpace(host)) host = GvConst.IsMac ? "Mac" : "Linux-PC";
-        string cpu = GvConst.IsMac ? "Apple Silicon / Intel CPU" : "Linux x86_64 CPU";
-        string gpu = GvConst.IsMac ? "Apple / Integrated GPU" : "Linux GPU";
+        if (string.IsNullOrWhiteSpace(host)) host = GvConst.IsMac ? "Mac" : (GvConst.IsWindows ? "Windows-PC" : "Linux-PC");
+        string cpu = GvConst.IsMac ? "Apple Silicon / Intel CPU" : (GvConst.IsWindows ? "Windows x64 CPU" : "Linux x86_64 CPU");
+        string gpu = GvConst.IsMac ? "Apple / Integrated GPU" : (GvConst.IsWindows ? "Windows GPU" : "Linux GPU");
         string driver = Environment.OSVersion.VersionString;
         int ramGb = 16;
 
-        if (GvConst.IsMac)
+        if (GvConst.IsWindows)
+        {
+            try
+            {
+                var wCpu = RunCmd("wmic", "cpu get Name /value", 2500);
+                foreach (var ln in wCpu.Split('\n'))
+                    if (ln.StartsWith("Name=", StringComparison.OrdinalIgnoreCase)) { var v = ln[5..].Trim(); if (!string.IsNullOrEmpty(v)) { cpu = v; break; } }
+                var wGpu = RunCmd("wmic", "path win32_VideoController get Name,DriverVersion /value", 2500);
+                foreach (var ln in wGpu.Split('\n'))
+                {
+                    if (ln.StartsWith("Name=", StringComparison.OrdinalIgnoreCase)) { var v = ln[5..].Trim(); if (!string.IsNullOrEmpty(v) && gpu == "Windows GPU") gpu = v; }
+                    if (ln.StartsWith("DriverVersion=", StringComparison.OrdinalIgnoreCase)) { var v = ln[14..].Trim(); if (!string.IsNullOrEmpty(v)) driver = v; }
+                }
+                var memBytes = GC.GetGCMemoryInfo().TotalAvailableMemoryBytes;
+                if (memBytes > 0) ramGb = Math.Max(4, (int)Math.Round(memBytes / (1024.0 * 1024.0 * 1024.0)));
+            }
+            catch { }
+        }
+        else if (GvConst.IsMac)
         {
             var c = RunCmd("/usr/sbin/sysctl", "-n machdep.cpu.brand_string");
             if (!string.IsNullOrEmpty(c)) cpu = c;
@@ -282,7 +355,40 @@ public static class SystemProbe
         double cpu = 0.0;
         double gpu = 0.0;
         int vramMb = 0;
-        if (GvConst.IsLinux && File.Exists("/proc/stat"))
+        if (GvConst.IsWindows)
+        {
+            try
+            {
+                if (GetSystemTimes(out var id, out var kr, out var us))
+                {
+                    ulong idle = id.Val;
+                    ulong total = kr.Val + us.Val;
+                    if (_prevWinCpu.total > 0 && total > _prevWinCpu.total)
+                    {
+                        var dt = total - _prevWinCpu.total;
+                        var di = idle - _prevWinCpu.idle;
+                        cpu = Math.Clamp(100.0 * (dt - di) / dt, 0.0, 100.0);
+                    }
+                    _prevWinCpu = (idle, total);
+                }
+            }
+            catch { }
+            try
+            {
+                var nv = RunCmd("nvidia-smi", "--query-gpu=utilization.gpu,memory.used --format=csv,noheader,nounits", 1200);
+                if (!string.IsNullOrWhiteSpace(nv))
+                {
+                    var first = nv.Split('\n')[0].Split(',');
+                    if (first.Length >= 2)
+                    {
+                        double.TryParse(first[0].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out gpu);
+                        int.TryParse(first[1].Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out vramMb);
+                    }
+                }
+            }
+            catch { }
+        }
+        else if (GvConst.IsLinux && File.Exists("/proc/stat"))
         {
             try
             {
@@ -366,13 +472,56 @@ public static class SystemProbe
         }
 
         // Steam appmanifests
-        var steamDirs = GvConst.IsMac
-            ? new[] { Path.Combine(home, "Library", "Application Support", "Steam", "steamapps") }
-            : new[] {
-                Path.Combine(home, ".local", "share", "Steam", "steamapps"),
-                Path.Combine(home, ".steam", "steam", "steamapps"),
-                Path.Combine(home, ".var", "app", "com.valvesoftware.Steam", ".local", "share", "Steam", "steamapps")
-            };
+        var steamDirs = GvConst.IsWindows
+            ? new List<string> { @"C:\Program Files (x86)\Steam\steamapps", @"D:\SteamLibrary\steamapps", @"E:\SteamLibrary\steamapps" }
+            : (GvConst.IsMac
+                ? new List<string> { Path.Combine(home, "Library", "Application Support", "Steam", "steamapps") }
+                : new List<string> {
+                    Path.Combine(home, ".local", "share", "Steam", "steamapps"),
+                    Path.Combine(home, ".steam", "steam", "steamapps"),
+                    Path.Combine(home, ".var", "app", "com.valvesoftware.Steam", ".local", "share", "Steam", "steamapps")
+                });
+        if (GvConst.IsWindows)
+        {
+            try
+            {
+                var vdf = @"C:\Program Files (x86)\Steam\steamapps\libraryfolders.vdf";
+                if (File.Exists(vdf))
+                {
+                    foreach (Match m in Regex.Matches(File.ReadAllText(vdf), @"""path""\s+""([^""]+)"""))
+                    {
+                        var p = Path.Combine(m.Groups[1].Value.Replace(@"\\", @"\"), "steamapps");
+                        if (!steamDirs.Contains(p, StringComparer.OrdinalIgnoreCase)) steamDirs.Add(p);
+                    }
+                }
+            }
+            catch { }
+            try
+            {
+                var epicDir = @"C:\ProgramData\Epic\EpicGamesLauncher\Data\Manifests";
+                if (Directory.Exists(epicDir))
+                {
+                    foreach (var it in Directory.GetFiles(epicDir, "*.item"))
+                    {
+                        var node = JsonNode.Parse(File.ReadAllText(it)) as JsonObject;
+                        var nm = node?["DisplayName"]?.ToString();
+                        var loc = node?["InstallLocation"]?.ToString() ?? "";
+                        var exe = Path.GetFileNameWithoutExtension(node?["LaunchExecutable"]?.ToString() ?? "");
+                        if (!string.IsNullOrEmpty(nm)) AddGame(nm, "Epic Games Store", exe, loc);
+                    }
+                }
+            }
+            catch { }
+            try
+            {
+                if (Directory.Exists(@"C:\XboxGames"))
+                {
+                    foreach (var d in Directory.GetDirectories(@"C:\XboxGames"))
+                        AddGame(Path.GetFileName(d), "Xbox / Microsoft Store", "", d);
+                }
+            }
+            catch { }
+        }
         foreach (var sdir in steamDirs)
         {
             try
@@ -391,9 +540,11 @@ public static class SystemProbe
         }
 
         // Minecraft
-        var mcDir = GvConst.IsMac
-            ? Path.Combine(home, "Library", "Application Support", "minecraft")
-            : Path.Combine(home, ".minecraft");
+        var mcDir = GvConst.IsWindows
+            ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), ".minecraft")
+            : (GvConst.IsMac
+                ? Path.Combine(home, "Library", "Application Support", "minecraft")
+                : Path.Combine(home, ".minecraft"));
         if (Directory.Exists(mcDir))
             AddGame("Minecraft", "Minecraft", "java", mcDir);
 
@@ -431,18 +582,36 @@ public static class SystemProbe
     {
         try
         {
-            var outp = RunCmd("/bin/ps", "-eo pid=,rss=,comm=");
-            if (string.IsNullOrWhiteSpace(outp)) return null;
             var procs = new List<(int pid, int rssMb, string comm)>();
-            foreach (var line in outp.Split('\n'))
+            if (GvConst.IsWindows)
             {
-                var m = Regex.Match(line.Trim(), @"^(\d+)\s+(\d+)\s+(.+)$");
-                if (!m.Success) continue;
-                int pid = int.Parse(m.Groups[1].Value);
-                int rssMb = int.Parse(m.Groups[2].Value) / 1024;
-                string comm = Path.GetFileName(m.Groups[3].Value.Trim());
-                if (string.IsNullOrWhiteSpace(comm) || GvConst.ExcludedProcs.Contains(comm)) continue;
-                procs.Add((pid, rssMb, comm));
+                foreach (var pr in Process.GetProcesses())
+                {
+                    try
+                    {
+                        var comm = pr.ProcessName;
+                        if (string.IsNullOrWhiteSpace(comm) || GvConst.ExcludedProcs.Contains(comm)) continue;
+                        int rssMb = 0;
+                        try { rssMb = (int)(pr.WorkingSet64 / (1024 * 1024)); } catch { }
+                        procs.Add((pr.Id, rssMb, comm));
+                    }
+                    catch { }
+                }
+            }
+            else
+            {
+                var outp = RunCmd("/bin/ps", "-eo pid=,rss=,comm=");
+                if (string.IsNullOrWhiteSpace(outp)) return null;
+                foreach (var line in outp.Split('\n'))
+                {
+                    var m = Regex.Match(line.Trim(), @"^(\d+)\s+(\d+)\s+(.+)$");
+                    if (!m.Success) continue;
+                    int pid = int.Parse(m.Groups[1].Value);
+                    int rssMb = int.Parse(m.Groups[2].Value) / 1024;
+                    string comm = Path.GetFileName(m.Groups[3].Value.Trim());
+                    if (string.IsNullOrWhiteSpace(comm) || GvConst.ExcludedProcs.Contains(comm)) continue;
+                    procs.Add((pid, rssMb, comm));
+                }
             }
 
             // 1. Custom rules
@@ -598,7 +767,12 @@ public sealed class CompanionAgent
             if (_current != null && !force) return false;
             string remoteSha = "";
             string dlUrl = "";
-            if (GvConst.IsMac)
+            if (GvConst.IsWindows)
+            {
+                remoteSha = (verInfo["windows_sha256"]?.ToString() ?? "").Trim().ToLowerInvariant();
+                dlUrl = verInfo["windows_url"]?.ToString() ?? "";
+            }
+            else if (GvConst.IsMac)
             {
                 bool isArm = RuntimeInformation.OSArchitecture == Architecture.Arm64;
                 remoteSha = (verInfo[isArm ? "macos_arm64_sha256" : "macos_x64_sha256"]?.ToString() ?? "").Trim().ToLowerInvariant();
@@ -610,7 +784,6 @@ public sealed class CompanionAgent
                 dlUrl = verInfo["linux_url"]?.ToString() ?? "";
             }
             if (string.IsNullOrEmpty(remoteSha) || string.IsNullOrEmpty(dlUrl)) return false;
-            if (!string.IsNullOrEmpty(LocalSha256) && remoteSha == LocalSha256) return false;
             var shaMarker = Path.Combine(GvConfig.DataDir, ".update_sha256");
             var curSha = File.Exists(shaMarker) ? File.ReadAllText(shaMarker).Trim().ToLowerInvariant() : LocalSha256;
             if (!string.IsNullOrEmpty(curSha) && remoteSha == curSha) return false;
@@ -621,17 +794,44 @@ public sealed class CompanionAgent
 
             var exe = Environment.ProcessPath;
             if (string.IsNullOrEmpty(exe)) return false;
+
+            if (GvConst.IsWindows)
+            {
+                var tmpWin = exe + ".new";
+                File.WriteAllBytes(tmpWin, bytes);
+                try { File.WriteAllText(shaMarker, remoteSha); } catch { }
+                Process.Start(new ProcessStartInfo("cmd.exe", $"/c timeout /t 1 /nobreak >nul & move /y \"{tmpWin}\" \"{exe}\" & start \"\" \"{exe}\"")
+                {
+                    CreateNoWindow = true,
+                    UseShellExecute = false
+                });
+                StopCts.Cancel();
+                return true;
+            }
+
+            var targetExe = exe;
             var tmp = exe + ".new";
-            File.WriteAllBytes(tmp, bytes);
+            try
+            {
+                File.WriteAllBytes(tmp, bytes);
+            }
+            catch
+            {
+                // Fallback to user-writable DataDir (e.g. if installed via .deb into /usr/bin)
+                Directory.CreateDirectory(GvConfig.DataDir);
+                targetExe = Path.Combine(GvConfig.DataDir, "GameVaultCompanion");
+                tmp = targetExe + ".new";
+                File.WriteAllBytes(tmp, bytes);
+            }
             SystemProbe.RunCmd("/bin/chmod", $"+x \"{tmp}\"");
             if (GvConst.IsMac)
             {
                 SystemProbe.RunCmd("/usr/bin/xattr", $"-dr com.apple.quarantine \"{tmp}\"");
                 SystemProbe.RunCmd("/usr/bin/codesign", $"--force --sign - \"{tmp}\"");
             }
-            File.Move(tmp, exe, overwrite: true);
+            File.Move(tmp, targetExe, overwrite: true);
             try { File.WriteAllText(shaMarker, remoteSha); } catch { }
-            Process.Start(new ProcessStartInfo(exe) { UseShellExecute = false });
+            Process.Start(new ProcessStartInfo(targetExe) { UseShellExecute = false });
             StopCts.Cancel();
             return true;
         }

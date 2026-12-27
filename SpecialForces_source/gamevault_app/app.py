@@ -176,7 +176,7 @@ def _companion_update_info():
         "version": COMPANION_VERSION,
         "windows_sha256": win_sha,
         "windows_size": win_size,
-        "windows_url": f"{srv}/api/agent/update/windows.exe",
+        "windows_url": f"{srv}/static/downloads/GameVaultCompanion.exe",
         "companion_py_sha256": py_sha,
         "companion_py_size": py_size,
         "companion_py_url": f"{srv}/api/agent/companion.py",
@@ -1595,15 +1595,7 @@ def monitor_rotate_token():
 def monitor_download_windows_exe():
     if not uid():
         return redirect(url_for("login"))
-    token = monitor_service.get_or_create_user_agent_token(uid())
-    user = next((u for u in g.users if u["user_id"] == uid()), None)
-    uname = f"{user['first_name']} {user['last_name']}".strip() if user else "Player"
-    payload = desktop_packager.build_windows_exe(_preferred_server_url(), token, uname)
-    return Response(
-        payload,
-        mimetype="application/octet-stream",
-        headers={"Content-Disposition": 'attachment; filename="GameVault-Companion-Windows.exe"'},
-    )
+    return redirect(url_for("static", filename="downloads/GameVaultCompanion.exe"))
 
 
 @app.get("/monitor/download/macos.zip")
@@ -1772,21 +1764,7 @@ def api_agent_version():
 def api_agent_update_windows_exe():
     if not os.path.isfile(desktop_packager.WIN_TEMPLATE_EXE):
         return jsonify({"ok": False, "error": "GameVaultCompanion.exe not bundled on server"}), 404
-    target_uid = _agent_user_id()
-    token = monitor_service.get_or_create_user_agent_token(target_uid) if target_uid else ""
-    user = next((u for u in g.users if u["user_id"] == target_uid), None) if target_uid else None
-    uname = f"{user['first_name']} {user['last_name']}".strip() if user else "Player"
-    payload = desktop_packager.build_windows_exe(_preferred_server_url(), token, uname)
-    base_sha, _ = _file_sha256_and_size(desktop_packager.WIN_TEMPLATE_EXE)
-    return Response(
-        payload,
-        mimetype="application/octet-stream",
-        headers={
-            "Content-Disposition": 'attachment; filename="GameVaultCompanion.exe"',
-            "X-GV-Base-Sha256": base_sha,
-            "Cache-Control": "no-store",
-        },
-    )
+    return redirect(url_for("static", filename="downloads/GameVaultCompanion.exe"))
 
 
 @app.get("/api/agent/install.sh")
