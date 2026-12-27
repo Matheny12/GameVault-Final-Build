@@ -900,7 +900,9 @@ public sealed class CompanionAgent
             ["avg_fps"] = 0.0,
             ["avg_cpu"] = Math.Round(cs.SumCpu / cs.Samples, 2),
             ["avg_gpu"] = Math.Round(cs.SumGpu / cs.Samples, 2),
-            ["peak_vram"] = cs.PeakVram
+            ["peak_vram"] = cs.PeakVram,
+            ["session_num"] = cs.SessionNum,
+            ["entry_id"] = cs.EntryId
         };
         var res = Api.Request("POST", "/api/agent/session", payload);
         if (res == null || res["ok"]?.GetValue<bool>() != true)

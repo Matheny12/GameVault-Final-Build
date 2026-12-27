@@ -521,7 +521,7 @@ public static class Ui
                 return;
             }
             var api = new ApiClient(srv, "");
-            var r = api.Request("POST", "/api/agent/login", new JsonObject { ["email"] = em, ["password"] = pw });
+            var r = api.Request("POST", "/api/agent/login", new JsonObject { ["email"] = em, ["password"] = pw, ["rig_name"] = Environment.MachineName });
             if (r != null && r["ok"]?.GetValue<bool>() == true && !string.IsNullOrEmpty(r["agent_key"]?.ToString()))
             {
                 result = new GvConfig

@@ -285,10 +285,39 @@ def _sync_rig_for_user(user_id):
             pass
 
 
-def _record_login(user_id):
-    state = monitor_service.read_state(user_id)
-    specs = state.get("pc_specs") or {}
-    rig_name = (specs.get("rig_name") or "").strip()[:60] or None
+def _infer_browser_device():
+    ua = (request.headers.get("User-Agent") or "").lower()
+    if "iphone" in ua or "ipad" in ua:
+        return "iOS Safari / App"
+    if "macintosh" in ua or "mac os x" in ua:
+        return "macOS Browser"
+    if "windows" in ua:
+        return "Windows Browser"
+    if "cros" in ua:
+        return "Chromebook Browser"
+    if "linux" in ua:
+        return "Linux Browser"
+    return "Web Browser"
+
+
+def _record_login(user_id, rig_name=None):
+    chosen_rig = (rig_name or "").strip()[:60] or None
+    if not chosen_rig:
+        state = monitor_service.read_state(user_id)
+        rigs_live = state.get("rigs_live") or {}
+        best_ts = ""
+        best_name = None
+        cutoff = (datetime.now().timestamp() - 86400)
+        for rname, rv in rigs_live.items():
+            ls = (rv or {}).get("last_seen") or ""
+            try:
+                ts = datetime.fromisoformat(ls).timestamp()
+            except ValueError:
+                ts = 0
+            if ts >= cutoff and ls > best_ts:
+                best_ts = ls
+                best_name = (rname or "").strip()[:60] or None
+        chosen_rig = best_name or _infer_browser_device()
     with tx() as cur:
         cur.execute(
             """UPDATE USER_LOGIN
@@ -300,7 +329,7 @@ def _record_login(user_id):
         cur.execute(
             """INSERT INTO USER_LOGIN(user_id, rig_name, is_active)
                VALUES (%s, %s, TRUE) RETURNING login_id""",
-            (user_id, rig_name),
+            (user_id, chosen_rig),
         )
         login_id = cur.fetchone()["login_id"]
     session["user_id"] = user_id
@@ -1435,6 +1464,17 @@ def api_agent_login():
         return jsonify({"ok": False, "error": "This account has been banned by an owner."}), 403
     token = monitor_service.get_or_create_user_agent_token(user["user_id"])
     uname = f"{user['first_name']} {user['last_name']}".strip() or "Player"
+    rig_nm = (data.get("rig_name") or "").strip()[:60] or None
+    if rig_nm:
+        try:
+            with tx() as cur:
+                cur.execute("UPDATE USERS SET last_login = CURRENT_TIMESTAMP WHERE user_id = %s", (user["user_id"],))
+                cur.execute(
+                    "INSERT INTO USER_LOGIN(user_id, rig_name, is_active) VALUES (%s, %s, TRUE)",
+                    (user["user_id"], rig_nm),
+                )
+        except DBError:
+            pass
     return jsonify({
         "ok": True,
         "user_id": user["user_id"],
@@ -2945,7 +2985,7 @@ def api_agent_heartbeat():
 
         rig_key = (specs.get("rig_name") or data.get("rig_name") or "").strip()
         rig_entry = (state.get("rigs_live") or {}).get(rig_key) if rig_key else None
-        prev = (rig_entry or {}).get("active_session") or state.get("active_session") or {}
+        prev = (rig_entry or {}).get("active_session") or {}
         last_cp = prev.get("last_checkpoint_ts")
         should_cp = False
         if active.get("open_now") or not active.get("session_num") or not last_cp:

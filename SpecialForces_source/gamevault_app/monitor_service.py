@@ -960,6 +960,45 @@ def save_agent_session(tx, q, user_id, payload, allowed_resolutions, allowed_for
                     session_num = sn
 
         if session_num is None:
+            # Deduplicate: reuse an existing session on this entry+rig with matching start_time (±10s)
+            # or a very recent active checkpoint on the same entry to prevent double-recording.
+            cur.execute(
+                """SELECT session_num FROM PLAY_SESSION
+                   WHERE entry_id = %s AND rig_id = %s
+                     AND ABS(EXTRACT(EPOCH FROM (start_time - %s))) <= 10
+                   ORDER BY session_num DESC LIMIT 1""",
+                (entry_id, rig_id, start_time),
+            )
+            dup = cur.fetchone()
+            if not dup:
+                cur.execute(
+                    """SELECT session_num FROM PLAY_SESSION
+                       WHERE entry_id = %s
+                         AND ABS(EXTRACT(EPOCH FROM (start_time - %s))) <= 5
+                         AND end_time >= %s - INTERVAL '15 seconds'
+                       ORDER BY session_num DESC LIMIT 1""",
+                    (entry_id, start_time, end_time),
+                )
+                dup = cur.fetchone()
+            if dup:
+                sn = dup["session_num"]
+                cur.execute(
+                    """UPDATE PLAY_SESSION
+                       SET rig_id = %s, end_time = GREATEST(end_time, %s),
+                           avg_fps = %s, avg_cpu = %s, avg_gpu = %s, peak_vram = GREATEST(peak_vram, %s),
+                           driver_version = %s, game_version = %s, graphics_preset = %s,
+                           player_name = COALESCE(%s, player_name)
+                       WHERE entry_id = %s AND session_num = %s""",
+                    (
+                        rig_id, end_time,
+                        avg_fps, avg_cpu, avg_gpu, peak_vram,
+                        driver_version, game_version, preset,
+                        player_name, entry_id, sn,
+                    ),
+                )
+                session_num = sn
+
+        if session_num is None:
             cur.execute(
                 """INSERT INTO PLAY_SESSION(entry_id, rig_id, start_time, end_time,
                        avg_fps, avg_cpu, avg_gpu, peak_vram, driver_version, game_version,
