@@ -204,7 +204,7 @@ def build_linux_deb(server_url: str, agent_key: str = "", user_name: str = "Play
         "Icon=gamevault-companion\n"
         "Terminal=false\n"
         "Categories=Game;Utility;\n"
-        "StartupWMClass=GameVault Desktop Companion\n"
+        "StartupWMClass=GameVaultCompanion\n"
     ).encode("utf-8")
 
     data_buf = io.BytesIO()
@@ -250,6 +250,7 @@ def build_linux_portable_tarball(server_url: str, agent_key: str = "", user_name
         "Icon=gamevault\n"
         "Terminal=false\n"
         "Categories=Game;Utility;\n"
+        "StartupWMClass=GameVaultCompanion\n"
     ).encode("utf-8")
 
     buf = io.BytesIO()

@@ -668,6 +668,50 @@ public static class SystemProbe
         catch { }
         return null;
     }
+
+    public static void EnsureLinuxDesktopIntegration()
+    {
+        if (!GvConst.IsLinux) return;
+        try
+        {
+            var exe = Environment.ProcessPath;
+            if (string.IsNullOrEmpty(exe)) return;
+            var xdgData = Environment.GetEnvironmentVariable("XDG_DATA_HOME");
+            if (string.IsNullOrWhiteSpace(xdgData))
+                xdgData = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".local", "share");
+            var appsDir = Path.Combine(xdgData, "applications");
+            var iconDir = Path.Combine(xdgData, "icons", "hicolor", "256x256", "apps");
+            Directory.CreateDirectory(appsDir);
+            Directory.CreateDirectory(iconDir);
+
+            var iconPath = Path.Combine(iconDir, "gamevault-companion.png");
+            using (var s = typeof(SystemProbe).Assembly.GetManifestResourceStream("GameVaultNative.gamevault.png"))
+            {
+                if (s != null)
+                {
+                    using var fs = File.Create(iconPath);
+                    s.CopyTo(fs);
+                }
+            }
+
+            var desktopPath = Path.Combine(appsDir, "gamevault-companion.desktop");
+            var desktopTxt =
+                "[Desktop Entry]\n" +
+                "Type=Application\n" +
+                "Name=GameVault Companion\n" +
+                "Comment=Live Game Monitor & Cross-Device Telemetry\n" +
+                $"Exec=\"{exe}\"\n" +
+                "Icon=gamevault-companion\n" +
+                "Terminal=false\n" +
+                "Categories=Game;Utility;\n" +
+                "StartupWMClass=GameVaultCompanion\n" +
+                "StartupNotify=true\n";
+            File.WriteAllText(desktopPath, desktopTxt);
+            RunCmd("chmod", $"+x \"{desktopPath}\"", 1000);
+            RunCmd("update-desktop-database", $"\"{appsDir}\"", 1500);
+        }
+        catch { }
+    }
 }
 
 public sealed class ActiveSession

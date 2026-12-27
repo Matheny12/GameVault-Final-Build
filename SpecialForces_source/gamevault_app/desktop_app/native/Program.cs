@@ -14,6 +14,7 @@ internal static class Program
     [STAThread]
     public static void Main(string[] args)
     {
+        SystemProbe.EnsureLinuxDesktopIntegration();
         LoadedConfig = GvConfig.Load();
         for (int i = 0; i < args.Length - 1; i++)
         {
@@ -33,6 +34,7 @@ public sealed class GvApp : Application
 {
     public override void Initialize()
     {
+        Name = "GameVaultCompanion";
         Styles.Add(new FluentTheme());
         RequestedThemeVariant = Avalonia.Styling.ThemeVariant.Dark;
     }
