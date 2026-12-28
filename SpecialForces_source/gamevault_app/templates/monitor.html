@@ -141,6 +141,8 @@
     <button type="button" class="tab {{ 'active' if client_os == 'macos' }}" data-os="macos" onclick="selectCompanionOs('macos')">🍎 macOS</button>
     <button type="button" class="tab {{ 'active' if client_os == 'linux' }}" data-os="linux" onclick="selectCompanionOs('linux')">🐧 Linux / SteamOS</button>
     <button type="button" class="tab {{ 'active' if client_os == 'chromebook' }}" data-os="chromebook" onclick="selectCompanionOs('chromebook')">💻 Chromebook / ChromeOS</button>
+    <button type="button" class="tab {{ 'active' if client_os == 'ios' }}" data-os="ios" onclick="selectCompanionOs('ios')">📱 iPhone / iPad</button>
+    <button type="button" class="tab {{ 'active' if client_os == 'android' }}" data-os="android" onclick="selectCompanionOs('android')">🤖 Android</button>
   </div>
 
   <div class="os-pane" id="pane-windows" {{ '' if client_os == 'windows' else 'hidden' }}>
@@ -175,6 +177,22 @@
       <a class="btn" href="{{ url_for('monitor_download_chromebook_deb') }}">⬇ Download Chromebook App (.deb for Linux Apps)</a>
     </div>
     <p class="hint" style="margin:0"><strong>Instant App (Works on ALL Chromebooks):</strong> Click <em>Install Chromebook App</em> above (or Chrome's Install icon in the address bar) to pin GameVault directly to your Chromebook Shelf.<br><strong>With Chromebook Linux Enabled:</strong> Download <code>GameVault-Companion-Chromebook.deb</code>, double-click it in your <em>Files</em> app, and click <strong>Install</strong> to add hardware &amp; Steam/Minecraft detection to your App Launcher.</p>
+  </div>
+
+  <div class="os-pane" id="pane-ios" {{ '' if client_os == 'ios' else 'hidden' }}>
+    <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:10px">
+      <a class="btn primary" href="{{ url_for('companion_view') }}">📱 Open Mobile Companion View</a>
+      <button type="button" class="btn" onclick="navigator.clipboard?.writeText(location.origin).then(()=>this.textContent='✓ Link Copied!')">🔗 Copy App Link for Safari</button>
+    </div>
+    <p class="hint" style="margin:0"><strong>Install on iPhone / iPad (No App Store Needed):</strong><br>1. Open <code>{{ request.host_url.rstrip('/') }}</code> in <strong>Safari</strong> on your iPhone/iPad.<br>2. Tap the <strong>Share</strong> button (<code>⬆</code>) at the bottom of Safari.<br>3. Tap <strong>Add to Home Screen</strong> → <strong>Add</strong>.<br>GameVault will install to your Home Screen with its own app icon and run full-screen like a native iOS app with live PC tracking, Library, Friends, Account, and Admin controls.</p>
+  </div>
+
+  <div class="os-pane" id="pane-android" {{ '' if client_os == 'android' else 'hidden' }}>
+    <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:10px">
+      <button type="button" class="btn primary gv-pwa-btn" onclick="triggerPwaApp(this)">＋ Install Android App (No Play Store Needed)</button>
+      <a class="btn" href="{{ url_for('companion_view') }}">📱 Open Mobile Companion View</a>
+    </div>
+    <p class="hint" style="margin:0"><strong>Install on Android (No Play Store Needed):</strong><br>Tap <strong>Install Android App</strong> above (or tap <code>⋮</code> in <strong>Chrome</strong> → <strong>Install app</strong> / <strong>Add to Home screen</strong>). Installs directly into your Android App Drawer and Home Screen as a standalone full-screen app with live PC monitoring, Library, Friends, Account, and Admin controls.</p>
   </div>
 </div>
 <script>

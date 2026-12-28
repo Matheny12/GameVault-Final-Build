@@ -1237,13 +1237,17 @@ Write-Host "[GameVault] Installed! Auto-starts silently at Windows sign-in and r
 
 def _detect_client_os():
     ua = request.headers.get("User-Agent") or ""
+    if re.search(r"iPhone|iPad|iPod", ua, re.I) or (re.search(r"Macintosh", ua, re.I) and _is_mobile_browser_request()):
+        return "ios"
+    if re.search(r"Android", ua, re.I):
+        return "android"
     if re.search(r"CrOS", ua, re.I):
         return "chromebook"
     if re.search(r"Macintosh|Mac OS X", ua, re.I) and not _is_mobile_browser_request():
         return "macos"
     if re.search(r"Windows", ua, re.I):
         return "windows"
-    if re.search(r"Linux|X11", ua, re.I) and not re.search(r"Android", ua, re.I):
+    if re.search(r"Linux|X11", ua, re.I):
         return "linux"
     return "windows"
 
@@ -1417,11 +1421,12 @@ echo "[GameVault] Installed for $TARGET_OS ($USER_NAME)! Auto-starts at login an
 @app.get("/manifest.webmanifest")
 def manifest_webmanifest():
     manifest = {
-        "name": "GameVault Desktop Companion",
+        "name": "GameVault Companion",
         "short_name": "GameVault",
-        "start_url": "/companion",
+        "start_url": "/",
         "scope": "/",
         "display": "standalone",
+        "orientation": "any",
         "background_color": "#0b1020",
         "theme_color": "#0b1020",
         "icons": [

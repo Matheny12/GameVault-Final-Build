@@ -1,10 +1,15 @@
 <!doctype html>
 <html lang="en" class="{{ 'gv-mobile-browser' if is_mobile_browser else '' }}">
 <head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>{% block title %}GameVault{% endblock %} · GameVault</title>
 <link rel="manifest" href="{{ url_for('manifest_webmanifest') }}">
 <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='icon.svg') }}">
+<link rel="apple-touch-icon" href="{{ url_for('static', filename='icon-192.png') }}">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="GameVault">
 <meta name="theme-color" content="#0b1020">
 <script>
 (function(){
