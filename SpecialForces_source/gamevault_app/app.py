@@ -172,6 +172,8 @@ def _companion_update_info():
     x64_sha, _ = _file_sha256_and_size(desktop_packager.OSX_X64_BIN)
     mac_zip_path = os.path.join(desktop_packager.STATIC_DIR, "downloads", "GameVault-Companion-macOS.zip")
     mac_zip_sha, mac_zip_size = _file_sha256_and_size(mac_zip_path)
+    apk_path = os.path.join(desktop_packager.STATIC_DIR, "downloads", "GameVault-Companion-Android.apk")
+    apk_sha, apk_size = _file_sha256_and_size(apk_path)
     return {
         "version": COMPANION_VERSION,
         "windows_sha256": win_sha,
@@ -182,6 +184,9 @@ def _companion_update_info():
         "companion_py_url": f"{srv}/api/agent/companion.py",
         "linux_sha256": lin_sha,
         "linux_url": f"{srv}/static/downloads/GameVaultCompanion-linux-x64",
+        "android_sha256": apk_sha,
+        "android_size": apk_size,
+        "android_url": f"{srv}/static/downloads/GameVault-Companion-Android.apk",
         "macos_arm64_sha256": arm_sha,
         "macos_arm64_url": f"{srv}/static/downloads/GameVaultCompanion-osx-arm64",
         "macos_x64_sha256": x64_sha,
@@ -1676,6 +1681,13 @@ def monitor_download_linux_tarball():
     if not uid():
         return redirect(url_for("login"))
     return redirect(url_for("static", filename="downloads/GameVault-Companion-Linux.tar.gz"))
+
+
+@app.get("/monitor/download/android.apk")
+def monitor_download_android_apk():
+    if not uid():
+        return redirect(url_for("login"))
+    return redirect(url_for("static", filename="downloads/GameVault-Companion-Android.apk"))
 
 
 @app.get("/monitor/download/setup.bat")

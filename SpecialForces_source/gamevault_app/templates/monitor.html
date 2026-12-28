@@ -189,10 +189,11 @@
 
   <div class="os-pane" id="pane-android" {{ '' if client_os == 'android' else 'hidden' }}>
     <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:10px">
-      <button type="button" class="btn primary gv-pwa-btn" onclick="triggerPwaApp(this)">＋ Install Android App (No Play Store Needed)</button>
+      <a class="btn primary" href="{{ url_for('monitor_download_android_apk') }}">⬇ Download Android App (.apk — Auto Game Tracking)</a>
+      <button type="button" class="btn gv-pwa-btn" onclick="triggerPwaApp(this)">＋ Install Browser App</button>
       <a class="btn" href="{{ url_for('companion_view') }}">📱 Open Mobile Companion View</a>
     </div>
-    <p class="hint" style="margin:0"><strong>Install on Android (No Play Store Needed):</strong><br>Tap <strong>Install Android App</strong> above (or tap <code>⋮</code> in <strong>Chrome</strong> → <strong>Install app</strong> / <strong>Add to Home screen</strong>). Installs directly into your Android App Drawer and Home Screen as a standalone full-screen app with live PC monitoring, Library, Friends, Account, and Admin controls.</p>
+    <p class="hint" style="margin:0"><strong>Native Android APK (No Play Store Needed):</strong> Download &amp; open <code>GameVault-Companion-Android.apk</code> (tap <em>Allow from this source</em> if prompted). Includes the full GameVault app plus a background service that automatically detects &amp; logs installed Android games when you grant <em>Usage Access</em>.</p>
   </div>
 </div>
 <script>
