@@ -14,7 +14,8 @@ h1{font-size:26px;margin:0 0 4px} h2{font-size:18px;margin:0 0 12px} h3{font-siz
 .sub{color:var(--muted);margin:0 0 22px}
 
 /* nav */
-.nav{position:sticky;top:0;z-index:10;display:flex;align-items:center;gap:14px;padding:10px 20px;
+.nav{position:sticky;top:0;z-index:10;display:flex;align-items:center;gap:14px;
+  padding:calc(10px + env(safe-area-inset-top, 0px)) max(20px, env(safe-area-inset-right, 0px)) 10px max(20px, env(safe-area-inset-left, 0px));
   background:rgba(13,15,23,.85);backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
 .brand{display:flex;align-items:center;gap:10px;font-weight:800;font-size:18px;color:var(--text);letter-spacing:.02em;flex-shrink:0}
 .brand:hover{text-decoration:none}
@@ -187,7 +188,7 @@ footer{color:var(--muted);text-align:center;font-size:12px;padding:30px}
   .nav-drawer .live-pill{align-self:flex-start}
   .nav-user{justify-content:space-between;flex-wrap:wrap}
 }
-html.gv-mobile-browser .nav{flex-wrap:wrap;gap:10px;padding:10px 16px}
+html.gv-mobile-browser .nav{flex-wrap:wrap;gap:10px;padding:calc(12px + env(safe-area-inset-top, 0px)) 16px 10px}
 html.gv-mobile-browser .nav-toggle{display:inline-flex}
 html.gv-mobile-browser .nav-drawer{display:none;flex-basis:100%;width:100%;flex-direction:column;gap:12px;
   padding-top:10px;border-top:1px solid rgba(42,49,80,.75)}
@@ -197,7 +198,7 @@ html.gv-mobile-browser .nav-drawer .links a{padding:9px 11px;background:var(--bg
 html.gv-mobile-browser .nav-drawer .links a.active{border-color:var(--accent);background:var(--card2);box-shadow:none}
 html.gv-mobile-browser .nav-drawer .live-pill{align-self:flex-start}
 html.gv-mobile-browser .nav-user{justify-content:space-between;flex-wrap:wrap}
-html.gv-mobile-browser main{padding:16px 14px}
+html.gv-mobile-browser main{padding:16px 14px calc(18px + env(safe-area-inset-bottom, 0px))}
 html.gv-mobile-browser h1{font-size:22px}
 html.gv-mobile-browser .sub{margin-bottom:16px;font-size:14px}
 html.gv-mobile-browser .card{padding:15px}
