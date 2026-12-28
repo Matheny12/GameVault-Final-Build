@@ -554,7 +554,7 @@ public static class SystemProbe
                 ? Path.Combine(home, "Library", "Application Support", "minecraft")
                 : Path.Combine(home, ".minecraft"));
         if (Directory.Exists(mcDir))
-            AddGame("Minecraft", "Minecraft", "java", mcDir);
+            AddGame("Minecraft", "Minecraft", "", mcDir);
 
         // macOS /Applications & ~/Applications
         if (GvConst.IsMac)
@@ -598,9 +598,18 @@ public static class SystemProbe
                     try
                     {
                         var comm = pr.ProcessName;
-                        if (string.IsNullOrWhiteSpace(comm) || GvConst.ExcludedProcs.Contains(comm)) continue;
+                        if (string.IsNullOrWhiteSpace(comm)) continue;
                         int rssMb = 0;
                         try { rssMb = (int)(pr.WorkingSet64 / (1024 * 1024)); } catch { }
+                        if (comm.Equals("java", StringComparison.OrdinalIgnoreCase) || comm.Equals("javaw", StringComparison.OrdinalIgnoreCase))
+                        {
+                            var wt = "";
+                            try { wt = pr.MainWindowTitle ?? ""; } catch { }
+                            if (wt.Contains("Minecraft", StringComparison.OrdinalIgnoreCase))
+                                return (pr.Id, "Minecraft", "Minecraft", "Minecraft", rssMb);
+                            continue;
+                        }
+                        if (GvConst.ExcludedProcs.Contains(comm)) continue;
                         procs.Add((pr.Id, rssMb, comm));
                     }
                     catch { }

@@ -2629,7 +2629,6 @@ def api_agent_overview():
             )
         ] if user_row.get("is_admin") else [],
         "admin_billing": _agent_admin_billing_snapshot(user_id) if user_row.get("is_admin") else {},
-        "admin_billing": _agent_admin_billing_snapshot(user_id) if user_row.get("is_admin") else {},
     })
 
 
@@ -4211,26 +4210,6 @@ def api_agent_users_search():
             for r in rows
         ],
     })
-
-
-def _agent_admin_billing_snapshot(viewer_user_id):
-    s = _owner_split_summary()
-    my_m = q(
-        "SELECT method_type, account_holder, institution_name, last4 FROM OWNER_PAYOUT_METHOD WHERE owner_user_id = %s AND is_default = TRUE LIMIT 1",
-        (viewer_user_id,),
-        one=True,
-    )
-    my_avail = s["tyler_avail_dollars"] if viewer_user_id == 1 else (s["tejas_avail_dollars"] if viewer_user_id == 2 else 0.0)
-    return {
-        "price_dollars": s["price_dollars"],
-        "sales_count": s["sales_count"],
-        "gross_dollars": s["gross_dollars"],
-        "tyler_avail_dollars": s["tyler_avail_dollars"],
-        "tejas_avail_dollars": s["tejas_avail_dollars"],
-        "my_avail_dollars": my_avail,
-        "is_revenue_owner": _is_revenue_owner(viewer_user_id),
-        "my_method": dict(my_m) if my_m else None,
-    }
 
 
 def _agent_admin_billing_snapshot(viewer_user_id):

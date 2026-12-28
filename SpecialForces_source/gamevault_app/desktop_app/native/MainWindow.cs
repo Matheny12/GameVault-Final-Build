@@ -1060,8 +1060,14 @@ public sealed class MainWindow : Window
     private void RenderAdmin()
     {
         var ab = _ov["admin_billing"] as JsonObject ?? new JsonObject();
-        var bankTxt = ab["bank"] is JsonObject bk ? $"{bk["method_type"]}: {bk["institution_name"]} (••••{bk["last4"]})" : "Not connected";
-        _admBill.Text = $"Total: ${ab["total_collected_usd"] ?? 0}  |  Tyler #1 (50%): ${ab["tyler_share_usd"] ?? 0}  |  Tejas #2 (50%): ${ab["tejas_share_usd"] ?? 0}  |  Payout: {bankTxt}";
+        var bk = (ab["my_method"] as JsonObject) ?? (ab["bank"] as JsonObject);
+        var bankTxt = bk != null
+            ? $"{(bk["method_type"]?.ToString() == "debit_card" ? "Debit Card" : "Bank")}: {bk["institution_name"]} (••••{bk["last4"]})"
+            : "Not connected";
+        var gross = ab["gross_dollars"] ?? ab["total_collected_usd"] ?? 0;
+        var tyler50 = ab["tyler_avail_dollars"] ?? ab["tyler_share_usd"] ?? 0;
+        var tejas50 = ab["tejas_avail_dollars"] ?? ab["tejas_share_usd"] ?? 0;
+        _admBill.Text = $"Sales: {ab["sales_count"] ?? 0}  •  Gross: ${gross}  •  Tyler #1 (50%): ${tyler50}  •  Tejas #2 (50%): ${tejas50}  •  Method: {bankTxt}";
 
         var q = _txtAdmQ.Text?.Trim().ToLowerInvariant() ?? "";
         _admin = (_ov["admin_users"] as JsonArray ?? new JsonArray()).OfType<JsonObject>().Where(x =>
