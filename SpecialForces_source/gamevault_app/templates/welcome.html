@@ -1,0 +1,58 @@
+{% extends "base.html" %}{% block title %}Track Every Game{% endblock %}{% block content %}
+<div style="display:grid;gap:24px;margin-top:8px">
+  <section class="card" style="padding:28px;display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:24px;align-items:center">
+    <div>
+      <span class="tag" style="margin-bottom:12px;display:inline-block;background:rgba(124,92,255,.18);border-color:rgba(124,92,255,.45);color:#c4b5fd">Windows · macOS · Linux · Mobile</span>
+      <h1 style="font-size:34px;line-height:1.15;margin-bottom:12px">Track Every Game.<br>Live FPS. Cloud Synced.</h1>
+      <p class="sub" style="font-size:16px;margin-bottom:20px">
+        GameVault unifies your entire game library, auto-detects active games in the background, logs real-time FPS, CPU, and RAM telemetry, and syncs your stats across all your PCs and phone 24/7.
+      </p>
+      <div style="display:flex;gap:12px;flex-wrap:wrap">
+        {% if g.user %}
+          <a href="{{ url_for('monitor') }}" class="btn primary">Open Live Monitor &amp; Downloads</a>
+          <a href="{{ url_for('dashboard') }}" class="btn ghost">Go to Dashboard</a>
+        {% else %}
+          <a href="{{ url_for('register') }}" class="btn primary">Create Free Account</a>
+          <a href="{{ url_for('login') }}" class="btn ghost">Log In</a>
+        {% endif %}
+      </div>
+    </div>
+    <div>
+      <img src="{{ url_for('static', filename='gamevault-banner.jpg') }}" alt="GameVault cross-platform game library and live FPS telemetry dashboard" style="width:100%;border-radius:12px;border:1px solid var(--line);box-shadow:var(--shadow);display:block">
+    </div>
+  </section>
+
+  <section class="grid g2">
+    <div class="card">
+      <h2>Automatic Game Detection</h2>
+      <p class="sub" style="margin:0">Detects actual running games across Steam, Epic, EA, Xbox, Minecraft, and standalone titles without counting idle launchers.</p>
+    </div>
+    <div class="card">
+      <h2>Live Mini FPS &amp; Rig Telemetry</h2>
+      <p class="sub" style="margin:0">Keep a lightweight overlay or background companion running to record FPS, CPU load, peak memory, and hardware specs per PC rig.</p>
+    </div>
+    <div class="card">
+      <h2>24/7 Cloud Sync &amp; Multi-PC Rigs</h2>
+      <p class="sub" style="margin:0">Switch between your desktop, laptop, MacBook, or Linux rig—your library, playtime hours, ratings, and sessions stay synced everywhere.</p>
+    </div>
+    <div class="card">
+      <h2>Friends, Stats &amp; Mobile Ready</h2>
+      <p class="sub" style="margin:0">Compare completion rates, hours played, and genres with friends, or install the mobile web app and Android APK to check stats on the go.</p>
+    </div>
+  </section>
+
+  <section class="card" style="display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap">
+    <div>
+      <h2 style="margin-bottom:4px">Ready to unify your library?</h2>
+      <p class="sub" style="margin:0">Sign up in seconds, then download the Windows, macOS, Linux, or Android companion from the Live Monitor tab.</p>
+    </div>
+    <div style="display:flex;gap:10px;flex-wrap:wrap">
+      {% if g.user %}
+        <a href="{{ url_for('monitor') }}" class="btn primary">Download Companion Apps</a>
+      {% else %}
+        <a href="{{ url_for('register') }}" class="btn primary">Get Started Free →</a>
+      {% endif %}
+    </div>
+  </section>
+</div>
+{% endblock %}

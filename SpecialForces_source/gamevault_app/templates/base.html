@@ -3,6 +3,17 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>{% block title %}GameVault{% endblock %} · GameVault</title>
+<meta name="description" content="Track every game across Windows, macOS, Linux, and Mobile with live FPS telemetry, hardware stats, and 24/7 cloud sync.">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="GameVault">
+<meta property="og:title" content="GameVault — Track Every Game. Live FPS. Cloud Synced.">
+<meta property="og:description" content="Cross-platform game library, automatic game detection, live FPS/CPU/RAM overlay, and 24/7 cloud sync for Windows, macOS, Linux, and Mobile.">
+<meta property="og:url" content="{{ request.url }}">
+<meta property="og:image" content="{{ request.url_root.rstrip('/') }}{{ url_for('static', filename='gamevault-banner.jpg') }}">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="GameVault — Track Every Game. Live FPS. Cloud Synced.">
+<meta name="twitter:description" content="Cross-platform game library, automatic game detection, live FPS/CPU/RAM overlay, and 24/7 cloud sync.">
+<meta name="twitter:image" content="{{ request.url_root.rstrip('/') }}{{ url_for('static', filename='gamevault-banner.jpg') }}">
 <link rel="manifest" href="{{ url_for('manifest_webmanifest') }}">
 <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='icon.svg') }}">
 <link rel="apple-touch-icon" href="{{ url_for('static', filename='icon-192.png') }}">

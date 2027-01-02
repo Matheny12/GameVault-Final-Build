@@ -279,7 +279,7 @@ def load_user():
         if not _is_local_agent_request():
             return jsonify({"ok": False, "error": "Forbidden: agent key or session required."}), 403
         return None
-    if request.endpoint in ("login", "register", "forgot_password", "reset_password", "static", "manifest_webmanifest", "service_worker_js") or request.path in ("/api/agent/status", "/api/agent/login", "/api/agent/version", "/api/agent/password-reset/request", "/api/agent/password-reset/confirm", "/sw.js"):
+    if request.endpoint in ("login", "register", "forgot_password", "reset_password", "welcome", "dashboard", "static", "manifest_webmanifest", "service_worker_js") or request.path in ("/api/agent/status", "/api/agent/login", "/api/agent/version", "/api/agent/password-reset/request", "/api/agent/password-reset/confirm", "/sw.js"):
         return None
     if not g.user:
         return redirect(url_for("login", next=request.full_path.rstrip("?")))
@@ -649,11 +649,16 @@ def db_down(e):
     return render_template("db_down.html", err=str(e)), 503
 
 
+@app.get("/welcome")
+def welcome():
+    return render_template("welcome.html")
+
+
 # ---------------------------------------------------------------- F7 dashboard
 @app.get("/")
 def dashboard():
     if not g.user:
-        return render_template("dashboard.html", totals=None, genres=[], recent=[], top=[])
+        return render_template("welcome.html")
     totals = q("""
         SELECT COUNT(*) AS total_entries,
                COUNT(*) FILTER (WHERE e.status = 'Completed') AS completed,
