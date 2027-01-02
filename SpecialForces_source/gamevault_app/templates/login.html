@@ -13,9 +13,12 @@
     {% if not g.users %}
       <p class="hint" style="margin-top:0">New to GameVault? Switch to <a href="{{ url_for('register') }}">Register</a> to create your account.</p>
     {% endif %}
-    <div style="display:flex;gap:10px;align-items:center;justify-content:space-between;margin-top:8px">
+    <div style="display:flex;gap:10px;align-items:center;justify-content:space-between;margin-top:8px;flex-wrap:wrap">
       <button class="btn primary">Log in</button>
-      <a href="{{ url_for('register') }}">Create an account →</a>
+      <div style="display:flex;gap:14px;align-items:center">
+        <a href="{{ url_for('forgot_password', email=email) }}">Forgot password?</a>
+        <a href="{{ url_for('register') }}">Create an account →</a>
+      </div>
     </div>
   </form>
 </div>

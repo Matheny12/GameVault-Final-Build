@@ -15,8 +15,12 @@ from datetime import datetime
 
 import hashlib
 import hmac
+import secrets
+import smtplib
+from email.message import EmailMessage
 import psycopg
 from psycopg.rows import dict_row
+from datetime import datetime, timedelta, timezone
 from flask import Flask, Response, abort, flash, g, has_app_context, jsonify, redirect, render_template, request, session, url_for
 from werkzeug.middleware.proxy_fix import ProxyFix
 from werkzeug.security import check_password_hash, generate_password_hash
@@ -271,11 +275,11 @@ def load_user():
         session.pop("user_id", None)
         session.pop("login_id", None)
 
-    if (request.path.startswith("/api/agent") and request.path not in ("/api/agent/status", "/api/agent/login", "/api/agent/version")) or request.path.startswith("/api/game"):
+    if (request.path.startswith("/api/agent") and request.path not in ("/api/agent/status", "/api/agent/login", "/api/agent/version", "/api/agent/password-reset/request", "/api/agent/password-reset/confirm")) or request.path.startswith("/api/game"):
         if not _is_local_agent_request():
             return jsonify({"ok": False, "error": "Forbidden: agent key or session required."}), 403
         return None
-    if request.endpoint in ("login", "register", "static", "manifest_webmanifest", "service_worker_js") or request.path in ("/api/agent/status", "/api/agent/login", "/api/agent/version", "/sw.js"):
+    if request.endpoint in ("login", "register", "forgot_password", "reset_password", "static", "manifest_webmanifest", "service_worker_js") or request.path in ("/api/agent/status", "/api/agent/login", "/api/agent/version", "/api/agent/password-reset/request", "/api/agent/password-reset/confirm", "/sw.js"):
         return None
     if not g.user:
         return redirect(url_for("login", next=request.full_path.rstrip("?")))
@@ -354,6 +358,183 @@ def _record_login(user_id, rig_name=None):
             monitor_service.sync_player_identities(tx, user_id, identities)
         except DBError:
             pass
+
+
+def _send_reset_email(to_email, first_name, code):
+    """Send 6-digit password reset code via Resend API or SMTP (e.g. Gmail)."""
+    subject = "GameVault Password Reset Code"
+    body_text = (
+        f"Hi {first_name or 'Player'},\n\n"
+        f"Your GameVault password reset verification code is: {code}\n\n"
+        "This code expires in 15 minutes. If you did not request this, you can ignore this email."
+    )
+    resend_key = (os.environ.get("RESEND_API_KEY") or "").strip()
+    if resend_key:
+        sender = (os.environ.get("RESEND_FROM") or os.environ.get("SMTP_FROM") or "GameVault <onboarding@resend.dev>").strip()
+        payload = json.dumps({
+            "from": sender,
+            "to": [to_email],
+            "subject": subject,
+            "text": body_text,
+        }).encode("utf-8")
+        req = urllib.request.Request(
+            "https://api.resend.com/emails",
+            data=payload,
+            headers={"Authorization": f"Bearer {resend_key}", "Content-Type": "application/json"},
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=10) as resp:
+                if 200 <= resp.status < 300:
+                    return True, None
+        except urllib.error.HTTPError as e:
+            return False, f"Email service error ({e.code}): {e.read().decode('utf-8', 'ignore')[:160]}"
+        except Exception as e:
+            return False, f"Failed to send reset email: {e}"
+
+    smtp_user = (os.environ.get("SMTP_USER") or "").strip()
+    smtp_pass = (os.environ.get("SMTP_PASS") or "").strip()
+    if smtp_user and smtp_pass:
+        smtp_host = (os.environ.get("SMTP_HOST") or "smtp.gmail.com").strip()
+        smtp_port = int(os.environ.get("SMTP_PORT") or "587")
+        sender = (os.environ.get("SMTP_FROM") or smtp_user).strip()
+        msg = EmailMessage()
+        msg["Subject"] = subject
+        msg["From"] = sender
+        msg["To"] = to_email
+        msg.set_content(body_text)
+        try:
+            if smtp_port == 465:
+                with smtplib.SMTP_SSL(smtp_host, smtp_port, timeout=12) as srv:
+                    srv.login(smtp_user, smtp_pass)
+                    srv.send_message(msg)
+            else:
+                with smtplib.SMTP(smtp_host, smtp_port, timeout=12) as srv:
+                    srv.starttls()
+                    srv.login(smtp_user, smtp_pass)
+                    srv.send_message(msg)
+            return True, None
+        except Exception as e:
+            return False, f"SMTP error sending reset email: {e}"
+
+    return False, "Email delivery is not configured on the server yet. Add SMTP_USER & SMTP_PASS (or RESEND_API_KEY) in Vercel Environment Variables."
+
+
+def _issue_password_reset_code(email):
+    user = q(
+        "SELECT user_id, first_name, email, COALESCE(is_banned, FALSE) AS is_banned FROM USERS WHERE LOWER(email) = LOWER(%s)",
+        (email,),
+        one=True,
+    )
+    if not user:
+        return False, "No account is attached to that email address.", 404
+    if user.get("is_banned") and not _is_protected_owner(user):
+        return False, "This account has been banned by an owner.", 403
+    code = f"{secrets.randbelow(900000) + 100000}"
+    ok_send, err_send = _send_reset_email(user["email"], user["first_name"], code)
+    if not ok_send:
+        return False, err_send, 503
+    expires_at = datetime.now(timezone.utc) + timedelta(minutes=15)
+    with tx() as cur:
+        cur.execute("UPDATE PASSWORD_RESET_CODE SET used_at = CURRENT_TIMESTAMP WHERE user_id = %s AND used_at IS NULL", (user["user_id"],))
+        cur.execute(
+            "INSERT INTO PASSWORD_RESET_CODE(user_id, code_hash, expires_at) VALUES (%s, %s, %s)",
+            (user["user_id"], generate_password_hash(code), expires_at),
+        )
+    return True, None, 200
+
+
+def _confirm_password_reset(email, code, new_password):
+    if len(new_password or "") < 6:
+        return False, "New password must be at least 6 characters.", 400
+    user = q("SELECT user_id FROM USERS WHERE LOWER(email) = LOWER(%s)", (email,), one=True)
+    if not user:
+        return False, "No account is attached to that email address.", 404
+    rec = q(
+        """SELECT code_id, code_hash, expires_at
+           FROM PASSWORD_RESET_CODE
+           WHERE user_id = %s AND used_at IS NULL
+           ORDER BY created_at DESC LIMIT 1""",
+        (user["user_id"],),
+        one=True,
+    )
+    if not rec:
+        return False, "No active reset code found. Request a new code.", 400
+    exp = rec["expires_at"]
+    if exp.tzinfo is None:
+        exp = exp.replace(tzinfo=timezone.utc)
+    if datetime.now(timezone.utc) > exp:
+        return False, "That verification code has expired. Request a new code.", 400
+    if not check_password_hash(rec["code_hash"], (code or "").strip()):
+        return False, "Invalid verification code.", 400
+    with tx() as cur:
+        cur.execute("UPDATE PASSWORD_RESET_CODE SET used_at = CURRENT_TIMESTAMP WHERE code_id = %s", (rec["code_id"],))
+        cur.execute("UPDATE USERS SET password_hash = %s WHERE user_id = %s", (generate_password_hash(new_password), user["user_id"]))
+    return True, None, 200
+
+
+@app.route("/forgot-password", methods=["GET", "POST"])
+def forgot_password():
+    if g.user:
+        return redirect(url_for("dashboard"))
+    email = (request.values.get("email") or "").strip()
+    if request.method == "POST":
+        ok_req, err_msg, _ = _issue_password_reset_code(email)
+        if not ok_req:
+            flash(err_msg, "error")
+            return render_template("forgot_password.html", email=email)
+        flash("Verification code sent to your email! Check your inbox (and spam folder).", "ok")
+        return redirect(url_for("reset_password", email=email))
+    return render_template("forgot_password.html", email=email)
+
+
+@app.route("/reset-password", methods=["GET", "POST"])
+def reset_password():
+    if g.user:
+        return redirect(url_for("dashboard"))
+    email = (request.values.get("email") or "").strip()
+    if request.method == "POST":
+        code = (request.form.get("code") or "").strip()
+        new_pw = request.form.get("new_password") or ""
+        confirm_pw = request.form.get("confirm_password") or ""
+        if new_pw != confirm_pw:
+            flash("Passwords do not match.", "error")
+            return render_template("reset_password.html", email=email)
+        ok_res, err_msg, _ = _confirm_password_reset(email, code, new_pw)
+        if not ok_res:
+            flash(err_msg, "error")
+            return render_template("reset_password.html", email=email)
+        flash("Password reset! You can now log in with your new password.", "ok")
+        return redirect(url_for("login", email=email))
+    return render_template("reset_password.html", email=email)
+
+
+@app.post("/api/agent/password-reset/request")
+def api_agent_password_reset_request():
+    if g.db_down:
+        return jsonify({"ok": False, "error": g.db_down}), 503
+    d = request.get_json(silent=True) or {}
+    email = (d.get("email") or "").strip()
+    if not email:
+        return jsonify({"ok": False, "error": "Email is required."}), 400
+    ok_req, err_msg, code = _issue_password_reset_code(email)
+    if not ok_req:
+        return jsonify({"ok": False, "error": err_msg}), code
+    return jsonify({"ok": True, "message": "Verification code sent to your email."})
+
+
+@app.post("/api/agent/password-reset/confirm")
+def api_agent_password_reset_confirm():
+    if g.db_down:
+        return jsonify({"ok": False, "error": g.db_down}), 503
+    d = request.get_json(silent=True) or {}
+    email = (d.get("email") or "").strip()
+    code = (d.get("code") or "").strip()
+    new_pw = d.get("new_password") or ""
+    ok_res, err_msg, status_code = _confirm_password_reset(email, code, new_pw)
+    if not ok_res:
+        return jsonify({"ok": False, "error": err_msg}), status_code
+    return jsonify({"ok": True, "message": "Password reset successfully."})
 
 
 @app.route("/login", methods=["GET", "POST"])

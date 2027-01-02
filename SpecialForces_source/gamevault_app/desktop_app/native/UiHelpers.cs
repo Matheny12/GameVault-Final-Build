@@ -508,6 +508,12 @@ public static class Ui
         sp.Children.Add(statusLbl);
 
         var row = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Spacing = 8 };
+        row.Children.Add(Btn("Forgot Password?", () =>
+        {
+            var srv = (srvBox.Text ?? GvConst.DefaultServerUrl).Trim().TrimEnd('/');
+            var em = emBox.Text?.Trim() ?? "";
+            OpenUrl(string.IsNullOrEmpty(em) ? $"{srv}/forgot-password" : $"{srv}/forgot-password?email={Uri.EscapeDataString(em)}");
+        }));
         row.Children.Add(Btn("Cancel", () => { listener?.Stop(); dlg.Close(); }));
         row.Children.Add(Btn("Sign In", () =>
         {
