@@ -50,8 +50,8 @@ public static class GvConst
         "msiexec","bootstrapper","eoshost","eosbootstrapper","uplaywebcore","xbox.apps.tcui",
         "gamebarpresencewriter","gamingservicesnet","crashreporter","crashhandler","webviewhost",
         "msedgewebview2","qtwebengineprocess","cefsharp.browsersubprocess","unrealcefsubprocess",
-        "unins000","setup","installer","updater","helper","daemon","antigravity","electron",
-        "gamevaultcompanion","code","cursor","devenv","node","dotnet","osascript","java","javaw"
+        "unins000","setup","installer","updater","helper","daemon","electron",
+        "gamevaultcompanion","code","devenv","node","dotnet","osascript","java","javaw"
     };
 
     public static readonly Regex NonGameTitleRx = new(

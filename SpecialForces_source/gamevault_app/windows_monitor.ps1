@@ -484,7 +484,7 @@ $EXCLUDED_PROCS = [System.Collections.Generic.HashSet[string]]::new([string[]]@(
     "dwm", "explorer", "taskmgr", "searchhost", "shellexperiencehost", "startmenuexperiencehost",
     "textinputhost", "applicationframehost", "runtimebroker", "systemsettings", "lockapp",
     "chrome", "msedge", "msedgewebview2", "firefox", "brave", "opera", "vivaldi",
-    "antigravity ide", "code", "devenv", "cursor", "wsl", "wslservice", "vmmemwsl",
+    "code", "devenv", "wsl", "wslservice", "vmmemwsl",
     "powershell", "pwsh", "cmd", "windowsterminal", "conhost", "openconsole",
     "steam", "steamwebhelper", "steamservice", "gameoverlayui", "gameoverlayui64", "steamerrorreporter", "epicgameslauncher", "epicwebhelper",
     "eosoverlayrenderer-win64-shipping", "eoshost", "epiconlineservices", "epiconlineservicesuserhelper", "epiconlineservicesuihelper",

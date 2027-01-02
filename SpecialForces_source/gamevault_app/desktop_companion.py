@@ -163,7 +163,7 @@ EXCLUDED_NAMES = {
     "systemd", "dbus-daemon", "pipewire", "wireplumber", "pulseaudio", "xorg", "xwayland",
     "wayland", "gnome-shell", "kwin_wayland", "kwin_x11", "plasmashell", "sway",
     "chrome", "chromium", "google-chrome", "brave", "firefox", "safari", "msedge",
-    "code", "cursor", "antigravity", "terminal", "gnome-terminal", "konsole", "kitty",
+    "code", "terminal", "gnome-terminal", "konsole", "kitty",
     "alacritty", "wezterm", "iterm2", "finder", "dock", "windowserver", "loginwindow",
     "steam", "steamwebhelper", "steamservice", "steamerrorreporter", "gameoverlayui", "gamescope", "reaper", "pressure-vessel",
     "wineserver", "wine-preloader", "wine64-preloader", "heroic", "lutris", "bottles", "legendary", "rare", "playnite",

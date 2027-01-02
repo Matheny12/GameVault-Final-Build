@@ -131,7 +131,7 @@ final class GvMonitorEngine: ObservableObject {
         "safari", "google chrome", "firefox", "finder", "terminal", "iterm2", "discord",
         "spotify", "slack", "messages", "mail", "notes", "music", "preview", "system settings",
         "msiexec", "bootstrapper", "eos host", "eosbootstrapper", "xbox.apps.tcui",
-        "antigravity", "visual studio code", "code", "cursor", "electron", "installer", "updater"
+        "visual studio code", "code", "electron", "installer", "updater"
     ]
 
     private static let knownMacGames: [String] = [
