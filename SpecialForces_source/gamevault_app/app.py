@@ -422,8 +422,8 @@ def _send_reset_email(to_email, first_name, code):
 
 def _issue_password_reset_code(email):
     user = q(
-        "SELECT user_id, first_name, email, COALESCE(is_banned, FALSE) AS is_banned FROM USERS WHERE LOWER(email) = LOWER(%s)",
-        (email,),
+        "SELECT user_id, first_name, email, COALESCE(is_banned, FALSE) AS is_banned FROM USERS WHERE TRIM(LOWER(email)) = LOWER(%s)",
+        (email.strip(),),
         one=True,
     )
     if not user:
