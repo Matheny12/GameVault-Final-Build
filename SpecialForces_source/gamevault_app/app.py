@@ -477,7 +477,7 @@ def _confirm_password_reset(email, code, new_password):
 def forgot_password():
     if g.user:
         return redirect(url_for("dashboard"))
-    email = (request.values.get("email") or "").strip()
+    email = ((request.form.get("email") if request.method == "POST" else request.args.get("email")) or "").strip()
     if request.method == "POST":
         ok_req, err_msg, _ = _issue_password_reset_code(email)
         if not ok_req:
@@ -492,7 +492,7 @@ def forgot_password():
 def reset_password():
     if g.user:
         return redirect(url_for("dashboard"))
-    email = (request.values.get("email") or "").strip()
+    email = ((request.form.get("email") if request.method == "POST" else request.args.get("email")) or "").strip()
     if request.method == "POST":
         code = (request.form.get("code") or "").strip()
         new_pw = request.form.get("new_password") or ""
